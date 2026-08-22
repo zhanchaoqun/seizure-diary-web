@@ -1,0 +1,444 @@
+import * as storage from '../storage.js'
+import * as dateUtil from '../date.js'
+import * as videoUtil from '../video.js'
+import * as C from '../constants.js'
+import { topbar, bindNav, escapeHtml, toast, confirmDialog, chipHtml } from '../ui.js'
+
+function emptySeizure() {
+  return {
+    id: storage.uid('sz'),
+    type: C.SEIZURE_TYPE_MYO,
+    count: 1,
+    durationSec: '',
+    otherDetail: ''
+  }
+}
+
+function emptyContext() {
+  return {
+    mealRelation: '',
+    wakeRelation: '',
+    exercise: '无',
+    exerciseAte: '不适用',
+    scene: '',
+    sceneOther: '',
+    triggers: ['无'],
+    triggerOther: '',
+    fever: false,
+    feverTemp: '',
+    preSigns: [],
+    preOther: '',
+    postSigns: [],
+    postOther: '',
+    sleepMinutes: '',
+    hasVideo: false,
+    videos: []
+  }
+}
+
+function stateFromCluster(c) {
+  const now = new Date()
+  if (!c) {
+    return {
+      id: '',
+      startDate: dateUtil.formatDate(now),
+      startTimeOnly: dateUtil.pad(now.getHours()) + ':' + dateUtil.pad(now.getMinutes()),
+      endTimeOnly: '',
+      seizures: [emptySeizure()],
+      context: emptyContext(),
+      note: ''
+    }
+  }
+  const ctx = Object.assign(emptyContext(), c.context || {})
+  ctx.videos = (ctx.videos || []).map((v) => Object.assign({}, v, {
+    sizeMb: ((v.size || 0) / (1024 * 1024)).toFixed(1)
+  }))
+  return {
+    id: c.id,
+    startDate: dateUtil.toPickerDate(c.startTime),
+    startTimeOnly: dateUtil.toPickerTime(c.startTime),
+    endTimeOnly: c.endTime ? dateUtil.toPickerTime(c.endTime) : '',
+    seizures: (c.seizures || []).map((s) => Object.assign({}, emptySeizure(), s, {
+      durationSec: s.durationSec != null ? String(s.durationSec) : '',
+      count: s.count != null ? String(s.count) : '1'
+    })),
+    context: ctx,
+    note: c.note || ''
+  }
+}
+
+function renderSeizures(seizures) {
+  return seizures.map((s, idx) => `
+    <div class="seizure-card" data-sz="${idx}">
+      <div class="row-between mb-8">
+        <strong>发作 ${idx + 1}</strong>
+        ${seizures.length > 1 ? `<button type="button" class="btn sm danger" data-rm-sz="${idx}">移除</button>` : ''}
+      </div>
+      <div class="section-label">类型</div>
+      <div class="chip-wrap">
+        ${C.SEIZURE_TYPES.map((t) => `
+          <button type="button" class="chip ${s.type === t ? 'active' : ''}" data-set-type="${idx}" data-t="${escapeHtml(t)}">${escapeHtml(t)}</button>
+        `).join('')}
+      </div>
+      <div class="field mt-8">
+        <label>次数</label>
+        <input type="number" min="1" inputmode="numeric" data-count="${idx}" value="${escapeHtml(s.count)}" />
+      </div>
+      ${s.type === C.SEIZURE_TYPE_TONIC ? `
+        <div class="field">
+          <label>持续秒数（可选）</label>
+          <input type="number" min="0" inputmode="numeric" data-dur="${idx}" value="${escapeHtml(s.durationSec)}" placeholder="如 3" />
+        </div>` : ''}
+      ${s.type === C.SEIZURE_TYPE_OTHER ? `
+        <div class="field">
+          <label>具体情况</label>
+          <input type="text" data-other="${idx}" value="${escapeHtml(s.otherDetail)}" placeholder="请描述" />
+        </div>` : ''}
+    </div>
+  `).join('')
+}
+
+function renderForm(state) {
+  const ctx = state.context
+  const showSleep = (ctx.postSigns || []).indexOf('睡觉') >= 0
+  const showSceneOther = ctx.scene === '其他'
+  const showTriggerOther = (ctx.triggers || []).indexOf('其他') >= 0
+  const showPreOther = (ctx.preSigns || []).indexOf('其他') >= 0
+  const showPostOther = (ctx.postSigns || []).indexOf('其他') >= 0
+
+  return `
+    ${topbar(state.id ? '编辑串次' : '新增串次', { back: true, backHash: '#/record' })}
+    <div class="page" data-page="cluster-form">
+      <div class="card">
+        <div class="card-title">1. 时间</div>
+        <div class="field">
+          <label>开始日期 *</label>
+          <input type="date" id="startDate" value="${escapeHtml(state.startDate)}" required />
+        </div>
+        <div class="field-inline">
+          <div class="field" style="flex:1;margin:0">
+            <label>开始时间 *</label>
+            <input type="time" id="startTimeOnly" value="${escapeHtml(state.startTimeOnly)}" required />
+          </div>
+          <div class="field" style="flex:1;margin:0">
+            <label>结束时间（可选，同日）</label>
+            <input type="time" id="endTimeOnly" value="${escapeHtml(state.endTimeOnly)}" />
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">2. 发作列表</div>
+        <div id="seizure-list">${renderSeizures(state.seizures)}</div>
+        <button type="button" class="btn secondary" id="add-sz">+ 再添加一次发作</button>
+      </div>
+
+      <div class="card">
+        <div class="card-title">3. 情境</div>
+        <div class="section-label">距吃饭</div>
+        ${chipHtml(C.MEAL_RELATION, ctx.mealRelation, { field: 'mealRelation' })}
+        <div class="section-label">距离睡醒</div>
+        ${chipHtml(C.WAKE_RELATION, ctx.wakeRelation, { field: 'wakeRelation' })}
+        <div class="section-label">已经运动</div>
+        ${chipHtml(C.EXERCISE, ctx.exercise, { field: 'exercise' })}
+        <div class="section-label">运动中饮食</div>
+        ${chipHtml(C.EXERCISE_EAT, ctx.exerciseAte, { field: 'exerciseAte' })}
+        <div class="section-label">场景</div>
+        ${chipHtml(C.SCENE, ctx.scene, { field: 'scene' })}
+        ${showSceneOther ? `<div class="field mt-8"><label>场景其他</label><input type="text" id="sceneOther" value="${escapeHtml(ctx.sceneOther)}" /></div>` : ''}
+        <div class="section-label">诱因（可多选）</div>
+        ${chipHtml(C.TRIGGERS, ctx.triggers, { multi: true, field: 'triggers' })}
+        ${showTriggerOther ? `<div class="field mt-8"><label>诱因其他</label><input type="text" id="triggerOther" value="${escapeHtml(ctx.triggerOther)}" /></div>` : ''}
+        <div class="checkbox-row mt-8">
+          <input type="checkbox" id="fever" ${ctx.fever ? 'checked' : ''} />
+          <label for="fever">发烧</label>
+        </div>
+        ${ctx.fever ? `<div class="field"><label>体温 ℃</label><input type="number" step="0.1" id="feverTemp" value="${escapeHtml(ctx.feverTemp)}" placeholder="如 38.5" /></div>` : ''}
+        <div class="section-label">发作前（可多选）</div>
+        ${chipHtml(C.PRE_SIGNS, ctx.preSigns, { multi: true, field: 'preSigns' })}
+        ${showPreOther ? `<div class="field mt-8"><label>发作前其他</label><input type="text" id="preOther" value="${escapeHtml(ctx.preOther)}" /></div>` : ''}
+        <div class="section-label">发作后（可多选）</div>
+        ${chipHtml(C.POST_SIGNS, ctx.postSigns, { multi: true, field: 'postSigns' })}
+        ${showPostOther ? `<div class="field mt-8"><label>发作后其他</label><input type="text" id="postOther" value="${escapeHtml(ctx.postOther)}" /></div>` : ''}
+        ${showSleep ? `<div class="field mt-8"><label>睡多久（分钟）</label><input type="number" id="sleepMinutes" value="${escapeHtml(ctx.sleepMinutes)}" /></div>` : ''}
+        <div class="checkbox-row mt-8">
+          <input type="checkbox" id="hasVideo" ${ctx.hasVideo ? 'checked' : ''} />
+          <label for="hasVideo">有视频</label>
+        </div>
+        <div class="mt-8" id="video-section" style="${ctx.hasVideo ? '' : 'display:none'}">
+          <input type="file" id="videoFile" accept="video/*" capture="environment" style="width:100%" />
+          <p class="fab-hint">最长约 ${C.VIDEO_MAX_DURATION}s，≤${C.VIDEO_MAX_SIZE_MB}MB；保存在本机 IndexedDB</p>
+          <div id="video-list">
+            ${(ctx.videos || []).map((v, i) => `
+              <div class="video-item">
+                <span>${escapeHtml(v.name || v.id)} · ${v.sizeMb || ((v.size || 0) / 1048576).toFixed(1)}MB</span>
+                <span>
+                  <button type="button" class="btn sm secondary" data-play-vid="${i}">播放</button>
+                  <button type="button" class="btn sm danger" data-del-vid="${i}">删</button>
+                </span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">4. 备注</div>
+        <div class="field">
+          <textarea id="note" placeholder="可选备注">${escapeHtml(state.note)}</textarea>
+        </div>
+      </div>
+
+      <button type="button" class="btn" id="save-cluster">保存</button>
+      ${state.id ? `<button type="button" class="btn danger mt-8" id="del-cluster">删除本串</button>` : ''}
+    </div>`
+}
+
+export function renderClusterForm(query = {}) {
+  const cluster = query.id ? storage.getClusterById(query.id) : null
+  let state = stateFromCluster(cluster)
+
+  const html = renderForm(state)
+
+  queueMicrotask(() => {
+    const root = document.getElementById('app')
+    const remount = () => {
+      root.innerHTML = renderForm(state)
+      bindAll()
+    }
+
+    function readScalarInputs() {
+      const sd = root.querySelector('#startDate')
+      const st = root.querySelector('#startTimeOnly')
+      const et = root.querySelector('#endTimeOnly')
+      const note = root.querySelector('#note')
+      if (sd) state.startDate = sd.value
+      if (st) state.startTimeOnly = st.value
+      if (et) state.endTimeOnly = et.value
+      if (note) state.note = note.value
+      const so = root.querySelector('#sceneOther')
+      if (so) state.context.sceneOther = so.value
+      const to = root.querySelector('#triggerOther')
+      if (to) state.context.triggerOther = to.value
+      const po = root.querySelector('#preOther')
+      if (po) state.context.preOther = po.value
+      const pso = root.querySelector('#postOther')
+      if (pso) state.context.postOther = pso.value
+      const sm = root.querySelector('#sleepMinutes')
+      if (sm) state.context.sleepMinutes = sm.value
+      const ft = root.querySelector('#feverTemp')
+      if (ft) state.context.feverTemp = ft.value
+      root.querySelectorAll('[data-count]').forEach((el) => {
+        const i = +el.dataset.count
+        if (state.seizures[i]) state.seizures[i].count = el.value
+      })
+      root.querySelectorAll('[data-dur]').forEach((el) => {
+        const i = +el.dataset.dur
+        if (state.seizures[i]) state.seizures[i].durationSec = el.value
+      })
+      root.querySelectorAll('[data-other]').forEach((el) => {
+        const i = +el.dataset.other
+        if (state.seizures[i]) state.seizures[i].otherDetail = el.value
+      })
+    }
+
+    function bindAll() {
+      bindNav(root)
+      root.querySelector('#add-sz')?.addEventListener('click', () => {
+        readScalarInputs()
+        state.seizures.push(emptySeizure())
+        remount()
+      })
+      root.querySelectorAll('[data-rm-sz]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          readScalarInputs()
+          state.seizures.splice(+btn.dataset.rmSz, 1)
+          remount()
+        })
+      })
+      root.querySelectorAll('[data-set-type]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          readScalarInputs()
+          const idx = +btn.dataset.setType
+          const t = btn.dataset.t
+          state.seizures[idx].type = t
+          if (t !== C.SEIZURE_TYPE_TONIC) state.seizures[idx].durationSec = ''
+          if (t !== C.SEIZURE_TYPE_OTHER) state.seizures[idx].otherDetail = ''
+          remount()
+        })
+      })
+
+      root.querySelectorAll('[data-chip-field]').forEach((wrap) => {
+        const field = wrap.dataset.chipField
+        const multi = wrap.dataset.multi === '1'
+        wrap.querySelectorAll('[data-chip]').forEach((chip) => {
+          chip.addEventListener('click', () => {
+            readScalarInputs()
+            const v = chip.dataset.chip
+            if (!multi) {
+              state.context[field] = v
+              if (field === 'scene' && v !== '其他') state.context.sceneOther = ''
+              if (field === 'exercise' && v === '无') state.context.exerciseAte = '不适用'
+            } else {
+              let arr = (state.context[field] || []).slice()
+              if (field === 'triggers') {
+                if (v === '无') arr = ['无']
+                else {
+                  arr = arr.filter((x) => x !== '无')
+                  const i = arr.indexOf(v)
+                  if (i >= 0) arr.splice(i, 1)
+                  else arr.push(v)
+                  if (!arr.length) arr = ['无']
+                }
+              } else {
+                const i = arr.indexOf(v)
+                if (i >= 0) arr.splice(i, 1)
+                else arr.push(v)
+              }
+              state.context[field] = arr
+              if (field === 'triggers' && arr.indexOf('其他') < 0) state.context.triggerOther = ''
+              if (field === 'preSigns' && arr.indexOf('其他') < 0) state.context.preOther = ''
+              if (field === 'postSigns' && arr.indexOf('其他') < 0) {
+                state.context.postOther = ''
+                if (arr.indexOf('睡觉') < 0) state.context.sleepMinutes = ''
+              }
+            }
+            remount()
+          })
+        })
+      })
+
+      root.querySelector('#fever')?.addEventListener('change', (e) => {
+        readScalarInputs()
+        state.context.fever = e.target.checked
+        if (!e.target.checked) state.context.feverTemp = ''
+        remount()
+      })
+      root.querySelector('#hasVideo')?.addEventListener('change', (e) => {
+        readScalarInputs()
+        state.context.hasVideo = e.target.checked
+        remount()
+      })
+
+      root.querySelector('#videoFile')?.addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0]
+        if (!file) return
+        try {
+          toast('处理视频…')
+          const meta = await videoUtil.saveVideoFile(file)
+          meta.sizeMb = ((meta.size || 0) / (1024 * 1024)).toFixed(1)
+          readScalarInputs()
+          state.context.videos = (state.context.videos || []).concat([meta])
+          state.context.hasVideo = true
+          toast('已保存到本地')
+          remount()
+        } catch (err) {
+          toast((err && err.message) || '上传失败')
+        }
+      })
+
+      root.querySelectorAll('[data-del-vid]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const idx = +btn.dataset.delVid
+          const ok = await confirmDialog({ title: '删除视频？', danger: true })
+          if (!ok) return
+          readScalarInputs()
+          const v = state.context.videos[idx]
+          await videoUtil.removeLocalVideo(v)
+          state.context.videos.splice(idx, 1)
+          remount()
+        })
+      })
+
+      root.querySelectorAll('[data-play-vid]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const v = state.context.videos[+btn.dataset.playVid]
+          try {
+            const url = await videoUtil.getVideoObjectURL(v)
+            if (!url) { toast('找不到视频'); return }
+            const w = window.open('', '_blank')
+            if (w) {
+              w.document.write(`<video src="${url}" controls autoplay style="width:100%;max-height:100vh"></video>`)
+            } else {
+              const a = document.createElement('a')
+              a.href = url; a.target = '_blank'; a.click()
+            }
+          } catch (e) {
+            toast('播放失败')
+          }
+        })
+      })
+
+      root.querySelector('#save-cluster')?.addEventListener('click', () => {
+        readScalarInputs()
+        if (!state.startDate || !state.startTimeOnly) {
+          toast('请填写开始时间'); return
+        }
+        if (!state.seizures.length) { toast('请至少添加一次发作'); return }
+        for (let i = 0; i < state.seizures.length; i++) {
+          const s = state.seizures[i]
+          if (!s.type) { toast(`发作${i + 1}请选类型`); return }
+          if (!s.count || parseInt(s.count, 10) < 1) { toast(`发作${i + 1}次数无效`); return }
+          if (s.type === C.SEIZURE_TYPE_OTHER && !(s.otherDetail || '').trim()) {
+            toast(`发作${i + 1}请填写具体情况`); return
+          }
+        }
+        const startTime = dateUtil.combineDateTime(state.startDate, state.startTimeOnly)
+        const endOnly = (state.endTimeOnly || '').trim()
+        const endTime = endOnly ? dateUtil.combineDateTime(state.startDate, endOnly) : ''
+        const seizures = state.seizures.map((s) => ({
+          id: s.id || storage.uid('sz'),
+          type: s.type,
+          count: parseInt(s.count, 10) || 1,
+          durationSec: s.type === C.SEIZURE_TYPE_TONIC && s.durationSec !== ''
+            ? parseInt(s.durationSec, 10) || null
+            : null,
+          otherDetail: s.type === C.SEIZURE_TYPE_OTHER ? (s.otherDetail || '').trim() : ''
+        }))
+        const ctx = Object.assign({}, state.context)
+        if (!ctx.triggers || !ctx.triggers.length) ctx.triggers = ['无']
+        if (ctx.scene !== '其他') ctx.sceneOther = ''
+        if ((ctx.triggers || []).indexOf('其他') < 0) ctx.triggerOther = ''
+        if ((ctx.preSigns || []).indexOf('其他') < 0) ctx.preOther = ''
+        if ((ctx.postSigns || []).indexOf('其他') < 0) ctx.postOther = ''
+        ctx.sleepMinutes = (ctx.postSigns || []).indexOf('睡觉') >= 0 && ctx.sleepMinutes !== ''
+          ? parseInt(ctx.sleepMinutes, 10) || null
+          : null
+        ctx.hasVideo = !!(ctx.hasVideo || (ctx.videos && ctx.videos.length))
+        ctx.videos = (ctx.videos || []).map((v) => {
+          const copy = Object.assign({}, v)
+          delete copy.sizeMb
+          return copy
+        })
+        const existing = state.id ? storage.getClusterById(state.id) : null
+        const cluster = {
+          id: state.id || storage.uid('cl'),
+          startTime,
+          endTime,
+          seizures,
+          context: ctx,
+          note: state.note || '',
+          source: state.id ? 'edit' : 'manual',
+          createdAt: existing?.createdAt || new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        }
+        storage.upsertCluster(cluster)
+        toast('已保存')
+        setTimeout(() => { location.hash = '#/record' }, 350)
+      })
+
+      root.querySelector('#del-cluster')?.addEventListener('click', async () => {
+        if (!state.id) return
+        const ok = await confirmDialog({ title: '删除本串？', content: '本地视频也会删除', danger: true })
+        if (!ok) return
+        for (const v of (state.context.videos || [])) await videoUtil.removeLocalVideo(v)
+        storage.deleteCluster(state.id)
+        location.hash = '#/record'
+      })
+    }
+
+    bindAll()
+  })
+
+  return html
+}
