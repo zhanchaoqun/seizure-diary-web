@@ -329,6 +329,17 @@ function splitLocalValue(v) {
   return { date: d || '', time: (t || '').slice(0, 5) }
 }
 
+function compactDateLabel(isoDate, emptyLabel) {
+  const s = String(isoDate || '').slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return emptyLabel
+  const y = +s.slice(0, 4)
+  const mo = +s.slice(5, 7)
+  const d = +s.slice(8, 10)
+  if (y === new Date().getFullYear()) return mo + '/' + d
+  return String(y).slice(-2) + '/' + mo + '/' + d
+}
+
+
 function stateFromCluster(c) {
   const now = new Date()
   if (!c) {
@@ -415,14 +426,21 @@ function renderForm(state) {
     <div class="page" data-page="cluster-form">
       <div class="card">
         <div class="card-title">1. 时间</div>
-        <div class="field">
-          <label>开始 <span class="req">*</span></label>
-          <input type="datetime-local" id="startLocal" value="${escapeHtml(state.startLocal)}" required />
+        <div class="dt-row">
+          <span class="dt-lbl">开始 <span class="req">*</span></span>
+          <label class="dt-date">
+            <span class="dt-date-text">${escapeHtml(compactDateLabel(splitLocalValue(state.startLocal).date, '日期'))}</span>
+            <input type="date" id="startDate" value="${escapeHtml(splitLocalValue(state.startLocal).date)}" />
+          </label>
+          <input type="time" id="startTime" value="${escapeHtml(splitLocalValue(state.startLocal).time)}" />
         </div>
-        <div class="field">
-          <label>结束</label>
-          <input type="datetime-local" id="endLocal" value="${escapeHtml(state.endLocal)}" />
-          <p class="fab-hint">可选</p>
+        <div class="dt-row">
+          <span class="dt-lbl">结束</span>
+          <label class="dt-date">
+            <span class="dt-date-text">${escapeHtml(compactDateLabel(splitLocalValue(state.endLocal).date, '—'))}</span>
+            <input type="date" id="endDate" value="${escapeHtml(splitLocalValue(state.endLocal).date)}" />
+          </label>
+          <input type="time" id="endTime" value="${escapeHtml(splitLocalValue(state.endLocal).time)}" />
         </div>
       </div>
 
@@ -458,19 +476,19 @@ function renderForm(state) {
         </div>
         ${ctx.fever ? `<div class="field"><label>体温 ℃</label><input type="number" step="0.1" id="feverTemp" value="${escapeHtml(ctx.feverTemp)}" placeholder="如 38.5" /></div>` : ''}
 
-        <div class="section-label">距吃饭</div>
-        ${chipHtml(C.MEAL_RELATION, ctx.mealRelation, { field: 'mealRelation' })}
-
-        <div class="section-label">距离睡眠</div>
-        <p class="muted mb-8">${escapeHtml(state.wakeHint || '未找到睡眠记录，请手选')}</p>
-        ${chipHtml(C.WAKE_RELATION, ctx.wakeRelation, { field: 'wakeRelation' })}
-
         <div class="section-label">已经运动</div>
         ${chipHtml(C.EXERCISE, ctx.exercise, { field: 'exercise' })}
         ${showExerciseEat ? `
           <div class="section-label">运动中饮食</div>
           ${chipHtml(C.EXERCISE_EAT, ctx.exerciseAte, { field: 'exerciseAte' })}
         ` : ''}
+
+        <div class="section-label">距吃饭</div>
+        ${chipHtml(C.MEAL_RELATION, ctx.mealRelation, { field: 'mealRelation' })}
+
+        <div class="section-label">距离睡眠</div>
+        <p class="muted mb-8">${escapeHtml(state.wakeHint || '未找到睡眠记录，请手选')}</p>
+        ${chipHtml(C.WAKE_RELATION, ctx.wakeRelation, { field: 'wakeRelation' })}
 
         <div class="switch-row">
           <span>有视频</span>
@@ -529,11 +547,13 @@ export function renderClusterForm(query = {}) {
     }
 
     function readScalarInputs() {
-      const sl = root.querySelector('#startLocal')
-      const el = root.querySelector('#endLocal')
+      const sd = root.querySelector('#startDate')
+      const st = root.querySelector('#startTime')
+      if (sd || st) state.startLocal = toLocalValue(sd && sd.value, st && st.value)
+      const ed = root.querySelector('#endDate')
+      const et = root.querySelector('#endTime')
+      if (ed || et) state.endLocal = toLocalValue(ed && ed.value, et && et.value)
       const note = root.querySelector('#note')
-      if (sl) state.startLocal = sl.value
-      if (el) state.endLocal = el.value
       if (note) state.note = note.value
       const so = root.querySelector('#sceneOther')
       if (so) state.context.sceneOther = so.value
@@ -563,8 +583,15 @@ export function renderClusterForm(query = {}) {
 
     function bindAll() {
       bindNav(root)
-      root.querySelector('#startLocal')?.addEventListener('change', () => {
+      function refreshCompactDate(inputId, emptyLabel) {
+        const input = root.querySelector('#' + inputId)
+        const wrap = input && input.closest('.dt-date')
+        const textEl = wrap && wrap.querySelector('.dt-date-text')
+        if (textEl) textEl.textContent = compactDateLabel(input.value, emptyLabel)
+      }
+      function onStartDtChange() {
         readScalarInputs()
+        refreshCompactDate('startDate', '日期')
         if (state.id) return
         const keptNote = state.note
         const keptEnd = state.endLocal
@@ -581,7 +608,15 @@ export function renderClusterForm(query = {}) {
         state.note = keptNote
         state.endLocal = keptEnd
         remount()
-      })
+      }
+      root.querySelector('#startDate')?.addEventListener('change', onStartDtChange)
+      root.querySelector('#startTime')?.addEventListener('change', onStartDtChange)
+      function onEndDtChange() {
+        readScalarInputs()
+        refreshCompactDate('endDate', '—')
+      }
+      root.querySelector('#endDate')?.addEventListener('change', onEndDtChange)
+      root.querySelector('#endTime')?.addEventListener('change', onEndDtChange)
       root.querySelector('#add-sz')?.addEventListener('click', () => {
         readScalarInputs()
         state.seizures.push(emptySeizure())
@@ -726,10 +761,13 @@ export function renderClusterForm(query = {}) {
           }
         }
         const startTime = dateUtil.combineDateTime(startParts.date, startParts.time)
-        const endParts = splitLocalValue(state.endLocal)
-        const endTime = (endParts.date && endParts.time)
-          ? dateUtil.combineDateTime(endParts.date, endParts.time)
-          : ''
+        const endDateRaw = (root.querySelector('#endDate') && root.querySelector('#endDate').value) || ''
+        const endTimeRaw = (root.querySelector('#endTime') && root.querySelector('#endTime').value) || ''
+        let endTime = ''
+        if (endTimeRaw) {
+          const endDate = endDateRaw || startParts.date
+          if (endDate) endTime = dateUtil.combineDateTime(endDate, endTimeRaw)
+        }
         const seizures = state.seizures.map((s) => ({
           id: s.id || storage.uid('sz'),
           type: s.type,

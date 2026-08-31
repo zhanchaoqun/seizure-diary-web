@@ -1,4 +1,4 @@
-const CACHE = 'ssd-shell-v4'
+const CACHE = 'ssd-shell-v5'
 const SHELL = [
   './',
   './index.html',

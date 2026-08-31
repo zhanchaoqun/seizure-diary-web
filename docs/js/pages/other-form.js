@@ -2,6 +2,16 @@ import * as storage from '../storage.js'
 import * as dateUtil from '../date.js'
 import { topbar, bindNav, escapeHtml, toast, confirmDialog } from '../ui.js'
 
+function compactDateLabel(isoDate, emptyLabel) {
+  const s = String(isoDate || '').slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return emptyLabel
+  const y = +s.slice(0, 4)
+  const mo = +s.slice(5, 7)
+  const d = +s.slice(8, 10)
+  if (y === new Date().getFullYear()) return mo + '/' + d
+  return String(y).slice(-2) + '/' + mo + '/' + d
+}
+
 export function renderOtherForm(query = {}) {
   const existing = query.id ? storage.getOtherNoteById(query.id) : null
   const now = new Date()
@@ -15,13 +25,13 @@ export function renderOtherForm(query = {}) {
     <div class="page" data-page="other-form">
       <div class="card">
         <div class="card-title">时间</div>
-        <div class="field">
-          <label>日期 <span class="req">*</span></label>
-          <input type="date" id="other-date" value="${escapeHtml(date)}" required />
-        </div>
-        <div class="field">
-          <label>时刻 <span class="req">*</span></label>
-          <input type="time" id="other-time" value="${escapeHtml(time)}" required />
+        <div class="dt-row">
+          <span class="dt-lbl">日期 <span class="req">*</span></span>
+          <label class="dt-date">
+            <span class="dt-date-text">${escapeHtml(compactDateLabel(date, '日期'))}</span>
+            <input type="date" id="other-date" value="${escapeHtml(date)}" />
+          </label>
+          <input type="time" id="other-time" value="${escapeHtml(time)}" />
         </div>
       </div>
       <div class="card">
@@ -42,6 +52,11 @@ export function renderOtherForm(query = {}) {
   queueMicrotask(() => {
     const root = document.getElementById('app')
     bindNav(root)
+    const otherDate = root.querySelector('#other-date')
+    otherDate?.addEventListener('change', () => {
+      const textEl = otherDate.closest('.dt-date') && otherDate.closest('.dt-date').querySelector('.dt-date-text')
+      if (textEl) textEl.textContent = compactDateLabel(otherDate.value, '日期')
+    })
     root.querySelector('#save-other')?.addEventListener('click', () => {
       date = root.querySelector('#other-date')?.value || ''
       time = root.querySelector('#other-time')?.value || ''

@@ -3,6 +3,16 @@ import * as dateUtil from '../date.js'
 import { topbar, bindNav, escapeHtml, toast } from '../ui.js'
 import * as cloud from '../cloud-sync.js'
 
+function compactDateLabel(isoDate, emptyLabel) {
+  const s = String(isoDate || '').slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return emptyLabel
+  const y = +s.slice(0, 4)
+  const mo = +s.slice(5, 7)
+  const d = +s.slice(8, 10)
+  if (y === new Date().getFullYear()) return mo + '/' + d
+  return String(y).slice(-2) + '/' + mo + '/' + d
+}
+
 function emptyMed() {
   return { name: '', unit: 'ml', morning: '', noon: '', evening: '' }
 }
@@ -42,7 +52,10 @@ export function renderRegimenForm(query = {}) {
           <div class="field-inline">
             <div class="field" style="flex:1;margin:0">
               <label>生效日期</label>
-              <input type="date" id="rg-date" value="${escapeHtml(state.date)}" />
+              <label class="dt-date">
+                <span class="dt-date-text">${escapeHtml(compactDateLabel(state.date, '日期'))}</span>
+                <input type="date" id="rg-date" value="${escapeHtml(state.date)}" />
+              </label>
             </div>
             <div class="field" style="flex:1;margin:0">
               <label>时间</label>
@@ -89,6 +102,11 @@ export function renderRegimenForm(query = {}) {
     }
     function bind() {
       bindNav(root)
+      const rgDate = root.querySelector('#rg-date')
+      rgDate?.addEventListener('change', () => {
+        const textEl = rgDate.closest('.dt-date') && rgDate.closest('.dt-date').querySelector('.dt-date-text')
+        if (textEl) textEl.textContent = compactDateLabel(rgDate.value, '日期')
+      })
       root.querySelector('#add-med')?.addEventListener('click', () => {
         read(); state.meds.push(emptyMed()); remount()
       })

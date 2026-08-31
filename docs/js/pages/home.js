@@ -203,18 +203,16 @@ export function renderHome() {
             <input type="time" id="sleep-wake" value="${escapeHtml(sleep.wake || '')}" />
           </div>
         </div>
-        <div class="sleep-pair nap-pair">
+        <div class="nap-pair">
           <div class="sleep-cell">
             <label for="nap-start">白天小睡</label>
             <input type="time" id="nap-start" />
           </div>
           <div class="sleep-cell">
             <label for="nap-end">结束</label>
-            <div class="nap-end-wrap">
-              <input type="time" id="nap-end" />
-              <button type="button" class="btn sm" id="add-nap">+</button>
-            </div>
+            <input type="time" id="nap-end" />
           </div>
+          <button type="button" class="btn sm" id="add-nap">+</button>
         </div>
         ${(sleep.naps || []).map((n, i) => `
           <div class="nap-row">
