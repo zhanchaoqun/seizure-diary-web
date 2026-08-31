@@ -37,16 +37,42 @@ function emptyContext() {
   }
 }
 
+function nearbyContextFor(date) {
+  const targetMinutes = date.getHours() * 60 + date.getMinutes()
+  const nearby = storage.getClusters().map((cluster) => {
+    const time = dateUtil.parseDateTime(cluster.startTime)
+    if (!time || time > date) return null
+    const minutes = time.getHours() * 60 + time.getMinutes()
+    const rawDiff = Math.abs(minutes - targetMinutes)
+    return { cluster, diff: Math.min(rawDiff, 1440 - rawDiff) }
+  }).filter(Boolean).filter((item) => item.diff <= 120).sort((a, b) => a.diff - b.diff)
+  if (!nearby.length) return { context: emptyContext(), count: 0 }
+  const source = nearby[0].cluster.context || {}
+  const safeFields = [
+    'mealRelation', 'wakeRelation', 'exercise', 'exerciseAte', 'scene', 'sceneOther',
+    'triggers', 'triggerOther', 'preSigns', 'preOther', 'postSigns', 'postOther'
+  ]
+  const context = emptyContext()
+  safeFields.forEach((field) => {
+    if (source[field] !== undefined) {
+      context[field] = Array.isArray(source[field]) ? source[field].slice() : source[field]
+    }
+  })
+  return { context, count: nearby.length }
+}
+
 function stateFromCluster(c) {
   const now = new Date()
   if (!c) {
+    const nearby = nearbyContextFor(now)
     return {
       id: '',
       startDate: dateUtil.formatDate(now),
       startTimeOnly: dateUtil.pad(now.getHours()) + ':' + dateUtil.pad(now.getMinutes()),
       endTimeOnly: '',
       seizures: [emptySeizure()],
-      context: emptyContext(),
+      context: nearby.context,
+      prefillCount: nearby.count,
       note: ''
     }
   }
@@ -64,6 +90,7 @@ function stateFromCluster(c) {
       count: s.count != null ? String(s.count) : '1'
     })),
     context: ctx,
+    prefillCount: 0,
     note: c.note || ''
   }
 }
@@ -108,7 +135,7 @@ function renderForm(state) {
   const showPostOther = (ctx.postSigns || []).indexOf('其他') >= 0
 
   return `
-    ${topbar(state.id ? '编辑串次' : '新增串次', { back: true, backHash: '#/record' })}
+    ${topbar(state.id ? '编辑串次' : '发作串次', { back: true, backHash: state.id ? '#/record' : '#/' })}
     <div class="page" data-page="cluster-form">
       <div class="card">
         <div class="card-title">1. 时间</div>
@@ -135,36 +162,35 @@ function renderForm(state) {
       </div>
 
       <div class="card">
-        <div class="card-title">3. 情境</div>
+        <div class="card-title">3. 本串情境</div>
+        ${state.prefillCount ? `<p class="muted">已按相近时刻 ${state.prefillCount} 次记录预填</p>` : ''}
+        <div class="section-label">场景</div>
+        ${chipHtml(C.SCENE, ctx.scene, { field: 'scene' })}
+        ${showSceneOther ? `<div class="field mt-8"><label>场景其他</label><input type="text" id="sceneOther" value="${escapeHtml(ctx.sceneOther)}" /></div>` : ''}
+        <div class="section-label">发作期表现（可多选）</div>
+        ${chipHtml(C.PRE_SIGNS, ctx.preSigns, { multi: true, field: 'preSigns' })}
+        ${showPreOther ? `<div class="field mt-8"><label>发作期其他</label><input type="text" id="preOther" value="${escapeHtml(ctx.preOther)}" /></div>` : ''}
+        <div class="section-label">发作后表现（可多选）</div>
+        ${chipHtml(C.POST_SIGNS, ctx.postSigns, { multi: true, field: 'postSigns' })}
+        ${showPostOther ? `<div class="field mt-8"><label>发作后其他</label><input type="text" id="postOther" value="${escapeHtml(ctx.postOther)}" /></div>` : ''}
+        ${showSleep ? `<div class="field mt-8"><label>睡多久（分钟）</label><input type="number" id="sleepMinutes" value="${escapeHtml(ctx.sleepMinutes)}" /></div>` : ''}
+        <div class="section-label">诱因（可多选）</div>
+        ${chipHtml(C.TRIGGERS, ctx.triggers, { multi: true, field: 'triggers' })}
+        ${showTriggerOther ? `<div class="field mt-8"><label>诱因其他</label><input type="text" id="triggerOther" value="${escapeHtml(ctx.triggerOther)}" /></div>` : ''}
+        <div class="switch-row mt-8">
+          <label for="fever">今天发烧</label>
+          <input type="checkbox" id="fever" ${ctx.fever ? 'checked' : ''} />
+        </div>
+        ${ctx.fever ? `<div class="field"><label>体温 ℃</label><input type="number" step="0.1" id="feverTemp" value="${escapeHtml(ctx.feverTemp)}" placeholder="如 38.5" /></div>` : ''}
         <div class="section-label">距吃饭</div>
         ${chipHtml(C.MEAL_RELATION, ctx.mealRelation, { field: 'mealRelation' })}
         <div class="section-label">距离睡醒</div>
         ${chipHtml(C.WAKE_RELATION, ctx.wakeRelation, { field: 'wakeRelation' })}
         <div class="section-label">已经运动</div>
         ${chipHtml(C.EXERCISE, ctx.exercise, { field: 'exercise' })}
-        <div class="section-label">运动中饮食</div>
-        ${chipHtml(C.EXERCISE_EAT, ctx.exerciseAte, { field: 'exerciseAte' })}
-        <div class="section-label">场景</div>
-        ${chipHtml(C.SCENE, ctx.scene, { field: 'scene' })}
-        ${showSceneOther ? `<div class="field mt-8"><label>场景其他</label><input type="text" id="sceneOther" value="${escapeHtml(ctx.sceneOther)}" /></div>` : ''}
-        <div class="section-label">诱因（可多选）</div>
-        ${chipHtml(C.TRIGGERS, ctx.triggers, { multi: true, field: 'triggers' })}
-        ${showTriggerOther ? `<div class="field mt-8"><label>诱因其他</label><input type="text" id="triggerOther" value="${escapeHtml(ctx.triggerOther)}" /></div>` : ''}
-        <div class="checkbox-row mt-8">
-          <input type="checkbox" id="fever" ${ctx.fever ? 'checked' : ''} />
-          <label for="fever">发烧</label>
-        </div>
-        ${ctx.fever ? `<div class="field"><label>体温 ℃</label><input type="number" step="0.1" id="feverTemp" value="${escapeHtml(ctx.feverTemp)}" placeholder="如 38.5" /></div>` : ''}
-        <div class="section-label">发作前（可多选）</div>
-        ${chipHtml(C.PRE_SIGNS, ctx.preSigns, { multi: true, field: 'preSigns' })}
-        ${showPreOther ? `<div class="field mt-8"><label>发作前其他</label><input type="text" id="preOther" value="${escapeHtml(ctx.preOther)}" /></div>` : ''}
-        <div class="section-label">发作后（可多选）</div>
-        ${chipHtml(C.POST_SIGNS, ctx.postSigns, { multi: true, field: 'postSigns' })}
-        ${showPostOther ? `<div class="field mt-8"><label>发作后其他</label><input type="text" id="postOther" value="${escapeHtml(ctx.postOther)}" /></div>` : ''}
-        ${showSleep ? `<div class="field mt-8"><label>睡多久（分钟）</label><input type="number" id="sleepMinutes" value="${escapeHtml(ctx.sleepMinutes)}" /></div>` : ''}
-        <div class="checkbox-row mt-8">
-          <input type="checkbox" id="hasVideo" ${ctx.hasVideo ? 'checked' : ''} />
+        <div class="switch-row mt-8">
           <label for="hasVideo">有视频</label>
+          <input type="checkbox" id="hasVideo" ${ctx.hasVideo ? 'checked' : ''} />
         </div>
         <div class="mt-8" id="video-section" style="${ctx.hasVideo ? '' : 'display:none'}">
           <input type="file" id="videoFile" accept="video/*" capture="environment" style="width:100%" />

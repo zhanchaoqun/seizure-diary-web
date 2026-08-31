@@ -4,12 +4,13 @@ import * as reports from '../reports.js'
 import * as videoUtil from '../video.js'
 import { topbar, bindNav, escapeHtml, toast, confirmDialog } from '../ui.js'
 
-const SUBS = ['clusters', 'regimens', 'meds']
-const SUB_LABELS = { clusters: '发作记录', regimens: '调药记录', meds: '服药记录' }
+const SUBS = ['clusters', 'regimens', 'meds', 'other']
+const SUB_LABELS = { clusters: '发作记录', regimens: '调药记录', meds: '服药记录', other: '其他记录' }
 const SUB_ADD = {
   clusters: '#/cluster-form',
   regimens: '#/regimen-form',
-  meds: '#/meds-daily'
+  meds: '#/meds-daily',
+  other: '#/other-form'
 }
 
 function resolveSub(query) {
@@ -42,6 +43,7 @@ export function renderRecord(query = {}) {
   const regimens = storage.getRegimens()
   const map = storage.getDailyDosesMap()
   const doseDates = Object.keys(map).sort().reverse()
+  const otherNotes = storage.getOtherNotes()
   const filtered = typeFilter
     ? clusters.filter((c) => (c.seizures || []).some((s) => s.type === typeFilter))
     : clusters
@@ -49,10 +51,11 @@ export function renderRecord(query = {}) {
   const html = `
     ${topbar('记录')}
     <div class="page page-record" data-page="record">
-      <div class="tabs">
+      <div class="tabs record-tabs">
         <button type="button" class="${sub === 'clusters' ? 'active' : ''}" data-sub="clusters">发作记录</button>
         <button type="button" class="${sub === 'regimens' ? 'active' : ''}" data-sub="regimens">调药记录</button>
         <button type="button" class="${sub === 'meds' ? 'active' : ''}" data-sub="meds">服药记录</button>
+        <button type="button" class="${sub === 'other' ? 'active' : ''}" data-sub="other">其他记录</button>
       </div>
 
       ${sub === 'clusters' ? `
@@ -127,6 +130,23 @@ export function renderRecord(query = {}) {
         }).join('') : '<div class="card muted">暂无服药记录</div>'}
       ` : ''}
 
+      ${sub === 'other' ? `
+        <button type="button" class="btn mb-8" data-nav="#/other-form">+ 新增其他记录</button>
+        ${otherNotes.length ? otherNotes.map((note) => `
+          <div class="record-card">
+            <div class="record-head" data-nav="#/other-form?id=${encodeURIComponent(note.id)}">
+              <span>${escapeHtml(note.datetime)}</span>
+              <span class="source-tag">其他</span>
+            </div>
+            <div class="record-line">${escapeHtml(note.title || '未命名记录')}</div>
+            ${note.body ? `<div class="record-note">${escapeHtml(note.body)}</div>` : ''}
+            <div class="record-actions">
+              <button type="button" class="btn sm danger" data-del-other="${escapeHtml(note.id)}">删除</button>
+            </div>
+          </div>
+        `).join('') : '<div class="card muted">暂无其他记录</div>'}
+      ` : ''}
+
       <button type="button" class="fab" data-nav="${SUB_ADD[sub]}" aria-label="新增${SUB_LABELS[sub]}">+</button>
     </div>`
 
@@ -168,6 +188,16 @@ export function renderRecord(query = {}) {
         storage.deleteRegimen(btn.dataset.delRegimen)
         toast('已删除')
         location.hash = '#/record?sub=regimens'
+        window.dispatchEvent(new HashChangeEvent('hashchange'))
+      })
+    })
+    root.querySelectorAll('[data-del-other]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation()
+        const ok = await confirmDialog({ title: '删除其他记录？', danger: true })
+        if (!ok) return
+        storage.deleteOtherNote(btn.dataset.delOther)
+        toast('已删除')
         window.dispatchEvent(new HashChangeEvent('hashchange'))
       })
     })

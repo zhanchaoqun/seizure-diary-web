@@ -101,6 +101,7 @@ button, input, select, textarea { font: inherit; }
 .field input[type="number"],
 .field input[type="date"],
 .field input[type="time"],
+.field input[type="email"],
 .field input[type="password"],
 .field textarea,
 .field select {
@@ -153,7 +154,7 @@ button, input, select, textarea { font: inherit; }
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-top: 1px solid var(--border);
-  display: grid; grid-template-columns: repeat(4, 1fr);
+  display: grid; grid-template-columns: repeat(3, 1fr);
   padding-bottom: var(--safe-bottom);
   height: calc(var(--nav-h) + var(--safe-bottom));
 }
@@ -390,6 +391,117 @@ button.section-link {
 .list-sub { font-size: 13px; color: var(--muted); margin-top: 4px; }
 .list-right { color: #f5a623; font-size: 14px; flex-shrink: 0; }
 .cloud-hint { cursor: pointer; }
+
+/* Mini-program home information architecture */
+.diary-header .patient-card { margin-bottom: 10px; }
+.diary-subtitle { font-size: 20px; font-weight: 700; margin-top: 2px; }
+.home-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-top: 1px solid var(--border);
+  margin-top: 14px;
+  padding-top: 12px;
+}
+.home-stats > div { text-align: center; }
+.home-stats strong { display: block; color: var(--primary); font-size: 23px; }
+.home-stats span { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.quick-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.quick-grid .quick-item {
+  min-width: 0;
+  min-height: 104px;
+  background: #F2F3F7;
+  border-radius: 10px;
+  padding: 14px 6px;
+}
+.quick-icon {
+  display: block;
+  min-height: 37px;
+  color: #d59000;
+  font-size: 26px;
+  margin-bottom: 8px;
+}
+.quick-grid .quick-label { color: var(--text); font-weight: 600; font-size: 14px; }
+.dose-periods { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.dose-period {
+  border: 0;
+  border-radius: 10px;
+  background: #F2F3F7;
+  min-height: 48px;
+  color: var(--text);
+  cursor: pointer;
+}
+.dose-period i {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-left: 5px;
+  border: 2px solid #68707a;
+  border-radius: 50%;
+  vertical-align: -3px;
+}
+.dose-period.active { background: #E8F1FF; color: var(--primary); font-weight: 600; }
+.dose-period.active i { border-color: var(--primary); background: var(--primary); box-shadow: inset 0 0 0 3px #fff; }
+.dose-period:disabled { opacity: .45; cursor: default; }
+.sleep-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto 1fr;
+  gap: 8px;
+  align-items: center;
+}
+.sleep-row label { font-size: 13px; }
+.sleep-row input, .nap-row input {
+  border: 0;
+  border-radius: 8px;
+  background: #F2F3F7;
+  min-width: 0;
+  padding: 9px 6px;
+}
+.sleep-nap-head { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; font-size: 13px; }
+.nap-add, .nap-row button {
+  border: 0;
+  border-radius: 50%;
+  background: #E8F1FF;
+  color: var(--primary);
+  width: 34px;
+  height: 34px;
+  font-size: 21px;
+  cursor: pointer;
+}
+.nap-row { display: grid; grid-template-columns: 1fr auto 1fr auto; align-items: center; gap: 8px; margin-top: 8px; }
+.today-card .section-head { margin-bottom: 4px; }
+.switch-row {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--border);
+  margin-top: 14px;
+}
+.switch-row input {
+  appearance: none;
+  width: 50px;
+  height: 30px;
+  border-radius: 999px;
+  background: #D1D1D6;
+  position: relative;
+  cursor: pointer;
+  transition: background .15s;
+}
+.switch-row input::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0,0,0,.25);
+  transition: transform .15s;
+}
+.switch-row input:checked { background: var(--primary); }
+.switch-row input:checked::after { transform: translateX(20px); }
+.record-tabs button { font-size: 12px; padding-inline: 2px; }
 
 /* Record cards */
 .page-record { padding-bottom: 80px; }

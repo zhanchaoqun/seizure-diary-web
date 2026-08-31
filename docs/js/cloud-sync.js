@@ -5,7 +5,7 @@
  * Report is computed client-side from synced data — no separate report table.
  */
 import * as storage from './storage.js'
-import { getSupabase, resetSupabaseClient, isCloudConfigured } from './supabase.js'
+import { getSupabase, resetSupabaseClient, isCloudConfigured, hadAuthRedirect } from './supabase.js'
 import { saveLsConfig, ensureLocalFileConfig, getConfigStatus } from './config.js'
 
 const META_CLOUD_FAMILY = 'cloudFamilyId'
@@ -79,6 +79,10 @@ export async function initCloud() {
   if (!sb) return { configured: false }
   const { data } = await sb.auth.getSession()
   cachedUser = data?.session?.user || null
+  if (cachedUser && hadAuthRedirect) {
+    bootstrapAfterAuth().catch((e) => console.warn('[magic link bootstrap]', e))
+    return { configured: true, user: cachedUser, authRedirect: true }
+  }
   // Quietly resume realtime when already logged in and in a cloud family
   if (cachedUser && cloudFamilyId() && !realtimeOn) {
     startRealtime(defaultRealtimeCallback).catch(() => {})
@@ -141,6 +145,17 @@ export async function signInMagicLink(email) {
   const { data, error } = await sb.auth.signInWithOtp({
     email: String(email || '').trim(),
     options: { emailRedirectTo: location.href.split('#')[0] }
+  })
+  if (error) throw error
+  return data
+}
+
+export async function sendPasswordRecovery(email) {
+  const em = String(email || '').trim()
+  if (!em) throw new Error('请填写邮箱')
+  const sb = await requireClient()
+  const { data, error } = await sb.auth.resetPasswordForEmail(em, {
+    redirectTo: location.origin + location.pathname
   })
   if (error) throw error
   return data

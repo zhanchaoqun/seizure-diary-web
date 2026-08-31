@@ -16,7 +16,9 @@ function buildExportObject() {
     settings: storage.getSettings(),
     clusters,
     regimens: storage.getRegimens(),
-    dailyDoses: storage.getDailyDosesMap()
+    dailyDoses: storage.getDailyDosesMap(),
+    dailySleep: storage.getDailySleepMap(),
+    otherNotes: storage.getOtherNotes()
   }
 }
 
