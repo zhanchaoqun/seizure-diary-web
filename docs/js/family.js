@@ -105,7 +105,7 @@ function buildInviteText() {
   if (!family) return ''
   const patient = (storage.getSettings().patientName || '患者')
   return [
-    `【发作日记 · 家庭邀请】`,
+    `【芽宝恢复日记 · 家庭邀请】`,
     `家庭名称：${family.name}`,
     `患者：${patient}`,
     `邀请码：${family.joinPassword || '（未设置）'}`,

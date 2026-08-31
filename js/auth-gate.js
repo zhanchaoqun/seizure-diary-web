@@ -122,7 +122,7 @@ export function renderGate() {
       <div class="auth-gate" data-page="auth-gate">
         <div class="auth-gate-card card">
           <div class="auth-gate-brand">📔</div>
-          <h2 class="auth-gate-title">芽宝发作日记</h2>
+          <h2 class="auth-gate-title">芽宝恢复日记</h2>
           <p class="muted auth-gate-desc">请输入访问密码进入。本机将记住，无需反复输入。</p>
           <div class="field">
             <label>密码</label>

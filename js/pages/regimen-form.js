@@ -36,7 +36,7 @@ export function renderRegimenForm(query = {}) {
 
   function paint() {
     return `
-      ${topbar(state.id ? '编辑调药' : '新增调药', { back: true, backHash: '#/record?sub=regimens' })}
+      ${topbar(state.id ? '编辑调药' : '新增调药', { back: true, backHash: state.id ? '#/record?sub=regimens' : '#/' })}
       <div class="page" data-page="regimen-form">
         <div class="card">
           <div class="field-inline">
@@ -121,7 +121,7 @@ export function renderRegimenForm(query = {}) {
         storage.upsertRegimen(regimen)
         try { cloud.schedulePush() } catch (e) { /* ignore */ }
         toast('已保存')
-        setTimeout(() => { location.hash = '#/record?sub=regimens' }, 350)
+        setTimeout(() => { location.hash = '#/' }, 350)
       })
     }
     bind()

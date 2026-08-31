@@ -27,7 +27,7 @@ export function renderMine() {
           <div class="avatar">${escapeHtml(String(displayName).charAt(0) || '芽')}</div>
           <div>
             <div class="patient-name">${escapeHtml(displayName)}</div>
-            <div class="patient-meta">发作日记 · 本机已解锁</div>
+            <div class="patient-meta">芽宝恢复日记 · 本机已解锁</div>
           </div>
         </div>
       </div>
@@ -53,7 +53,7 @@ export function renderMine() {
       <div class="card">
         <div class="card-title">关于</div>
         <div class="menu-item">
-          <span>芽宝发作日记 v1.0</span>
+          <span>芽宝恢复日记 v1.0</span>
         </div>
         <div class="menu-item muted">
           <span>本机记住设备 · 数据可导出</span>

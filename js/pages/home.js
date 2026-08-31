@@ -103,13 +103,26 @@ function togglePeriod(periodKey) {
   return true
 }
 
+
+function daysDiagnosed(diagnosedAt) {
+  const raw = String(diagnosedAt || '').slice(0, 10)
+  const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!m) return null
+  const diagLocalMidnight = new Date(+m[1], +m[2] - 1, +m[3])
+  const now = new Date()
+  const todayLocalMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  return Math.floor((todayLocalMidnight - diagLocalMidnight) / 86400000)
+}
+
 function emptySleep(dateStr) {
   return { date: dateStr, bedtime: '', wake: '', naps: [], updatedAt: new Date().toISOString() }
 }
 
 export function renderHome() {
   const settings = storage.getSettings()
-  const patientName = settings.patientName || '芽宝'
+  const gender = (settings.gender || '').trim()
+  const ageText = (settings.ageText || '').trim()
+  const diagnosedAt = (settings.diagnosedAt || '').slice(0, 10)
   const summary = reports.summary()
   const all = storage.getClusters()
   const today = storage.formatToday()
@@ -126,12 +139,28 @@ export function renderHome() {
   const meds = todayMedsState()
   const sleep = storage.getDailySleep(today) || emptySleep(today)
 
+  const days = daysDiagnosed(diagnosedAt)
+  const heroTags = []
+  if (gender) heroTags.push(`<span class="hero-tag">${escapeHtml(gender)}</span>`)
+  if (ageText) heroTags.push(`<span class="hero-tag">${escapeHtml(ageText)}</span>`)
+  if (days == null) {
+    heroTags.push('<span class="hero-tag muted">未填确诊日</span>')
+  } else {
+    heroTags.push(`<span class="hero-tag">已确诊 ${days} 天</span>`)
+  }
+  if (todayClusterCount > 0) {
+    heroTags.push('<span class="hero-tag warn">今日有发作</span>')
+  } else {
+    heroTags.push('<span class="hero-tag ok">今日无发作</span>')
+  }
+
   const html = `
-    ${topbar('发作记录')}
+    ${topbar('芽宝恢复日记')}
     <div class="page" data-page="home">
       <div class="card home-hero">
-        <div class="hero-title">${escapeHtml(patientName)}的日记</div>
-        <div class="hero-sub muted">家庭照护 · 发作串次记录</div>
+        <div class="hero-title">芽宝恢复日记</div>
+        <div class="hero-sub muted">家庭招呼记录</div>
+        <div class="hero-tags">${heroTags.join('')}</div>
         <div class="stat-row mt-12">
           <div class="stat-box">
             <div class="stat-box-num">${summary.clusterCount}</div>
@@ -184,13 +213,15 @@ export function renderHome() {
 
       <div class="card">
         <div class="card-title">睡眠记录</div>
-        <div class="sleep-row">
-          <span>昨晚入睡</span>
-          <input type="time" id="sleep-bedtime" value="${escapeHtml(sleep.bedtime || '')}" />
-        </div>
-        <div class="sleep-row">
-          <span>今早起床</span>
-          <input type="time" id="sleep-wake" value="${escapeHtml(sleep.wake || '')}" />
+        <div class="sleep-pair">
+          <div class="sleep-cell">
+            <label for="sleep-bedtime">昨晚入睡</label>
+            <input type="time" id="sleep-bedtime" value="${escapeHtml(sleep.bedtime || '')}" />
+          </div>
+          <div class="sleep-cell">
+            <label for="sleep-wake">今早起床</label>
+            <input type="time" id="sleep-wake" value="${escapeHtml(sleep.wake || '')}" />
+          </div>
         </div>
         <div class="section-label">白天小睡</div>
         ${(sleep.naps || []).map((n, i) => `

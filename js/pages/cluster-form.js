@@ -58,25 +58,243 @@ function similarClusters(startDateTime, excludeId) {
   })
 }
 
-function copyPrefillContext(src) {
+function isPresent(v) {
+  return v != null && v !== ''
+}
+
+function modeScalar(values) {
+  const present = values.filter(isPresent)
+  if (!present.length) return ''
+  const freq = {}
+  present.forEach((v) => { freq[v] = (freq[v] || 0) + 1 })
+  let best = present[0]
+  let bestN = 0
+  // values are newest-first; first max count wins → recency on ties
+  present.forEach((v) => {
+    if (freq[v] > bestN) {
+      best = v
+      bestN = freq[v]
+    }
+  })
+  return best
+}
+
+function modeBool(values) {
+  const present = []
+  values.forEach((v) => {
+    if (v === true || v === false) present.push(v)
+  })
+  if (!present.length) return false
+  let t = 0
+  present.forEach((v) => { if (v) t++ })
+  const f = present.length - t
+  if (t > f) return true
+  if (f > t) return false
+  return present[0]
+}
+
+function meanPresent(values) {
+  const xs = []
+  values.forEach((v) => {
+    if (!isPresent(v)) return
+    const n = Number(v)
+    if (!Number.isNaN(n)) xs.push(n)
+  })
+  if (!xs.length) return null
+  return xs.reduce((a, b) => a + b, 0) / xs.length
+}
+
+function formatFeverTemp(n) {
+  const r = Math.round(n * 10) / 10
+  return Math.abs(r % 1) < 1e-9 ? String(Math.round(r)) : r.toFixed(1)
+}
+
+function majorityMulti(arrays, catalog, noneLabel, emptyFallback) {
+  const n = arrays.length
+  if (!n) return (emptyFallback || []).slice()
+  const freq = {}
+  let exclusiveNone = 0
+  arrays.forEach((arr) => {
+    const list = Array.isArray(arr) ? arr : []
+    if (noneLabel && list.length === 1 && list[0] === noneLabel) exclusiveNone++
+    const seen = {}
+    list.forEach((v) => {
+      if (!v || seen[v]) return
+      seen[v] = 1
+      freq[v] = (freq[v] || 0) + 1
+    })
+  })
+  if (noneLabel && exclusiveNone / n >= 0.5) return [noneLabel]
+  const picked = []
+  const used = {}
+  ;(catalog || []).forEach((v) => {
+    if (v === noneLabel) return
+    if ((freq[v] || 0) / n >= 0.5) {
+      picked.push(v)
+      used[v] = 1
+    }
+  })
+  Object.keys(freq).forEach((v) => {
+    if (used[v] || v === noneLabel) return
+    if (freq[v] / n >= 0.5) picked.push(v)
+  })
+  if (!picked.length) return (emptyFallback || []).slice()
+  return picked
+}
+
+function dominatingText(texts) {
+  const present = texts
+    .filter((t) => isPresent(t))
+    .map((t) => String(t).trim())
+    .filter(Boolean)
+  if (!present.length) return ''
+  const freq = {}
+  present.forEach((t) => { freq[t] = (freq[t] || 0) + 1 })
+  let best = present[0]
+  let bestN = 0
+  present.forEach((t) => {
+    if (freq[t] > bestN) {
+      best = t
+      bestN = freq[t]
+    }
+  })
+  if (bestN / present.length < 0.5) return ''
+  return best
+}
+
+function clusterTypes(c) {
+  const seen = {}
+  const types = []
+  ;(c.seizures || []).forEach((s) => {
+    if (s.type && !seen[s.type]) {
+      seen[s.type] = 1
+      types.push(s.type)
+    }
+  })
+  return types
+}
+
+function modeType(similar) {
+  const values = []
+  similar.forEach((c) => {
+    clusterTypes(c).forEach((t) => values.push(t))
+  })
+  return modeScalar(values) || C.SEIZURE_TYPE_MYO
+}
+
+function seizureRowForType(similar, type) {
+  const counts = []
+  const durs = []
+  similar.forEach((c) => {
+    const rows = (c.seizures || []).filter((s) => s.type === type)
+    if (!rows.length) return
+    let sum = 0
+    let has = false
+    rows.forEach((s) => {
+      if (isPresent(s.count)) {
+        const n = Number(s.count)
+        if (!Number.isNaN(n)) {
+          sum += n
+          has = true
+        }
+      }
+      if (isPresent(s.durationSec)) {
+        const d = Number(s.durationSec)
+        if (!Number.isNaN(d)) durs.push(d)
+      }
+    })
+    if (has) counts.push(sum)
+  })
+  const row = emptySeizure()
+  row.type = type
+  row.count = counts.length ? String(Math.max(1, Math.round(meanPresent(counts)))) : '1'
+  if (type === C.SEIZURE_TYPE_TONIC && durs.length) {
+    row.durationSec = String(Math.round(meanPresent(durs)))
+  } else {
+    row.durationSec = ''
+  }
+  row.otherDetail = ''
+  return row
+}
+
+function aggregateSeizures(similar) {
+  if (!similar.length) return [emptySeizure()]
+  const n = similar.length
+  let multi = 0
+  const typeFreq = {}
+  similar.forEach((c) => {
+    const types = clusterTypes(c)
+    if (types.length >= 2) multi++
+    types.forEach((t) => { typeFreq[t] = (typeFreq[t] || 0) + 1 })
+  })
+  let typesOut
+  if (multi / n >= 0.5) {
+    typesOut = C.SEIZURE_TYPES.filter((t) => (typeFreq[t] || 0) / n >= 0.5)
+    Object.keys(typeFreq).forEach((t) => {
+      if (typesOut.indexOf(t) < 0 && typeFreq[t] / n >= 0.5) typesOut.push(t)
+    })
+    if (!typesOut.length) typesOut = [modeType(similar)]
+  } else {
+    typesOut = [modeType(similar)]
+  }
+  return typesOut.map((t) => seizureRowForType(similar, t))
+}
+
+function aggregateContext(similar) {
   const ctx = emptyContext()
-  if (!src) return ctx
-  ctx.mealRelation = src.mealRelation || ''
-  ctx.wakeRelation = src.wakeRelation || ''
-  ctx.exercise = src.exercise || '无'
-  ctx.exerciseAte = src.exerciseAte || '不适用'
-  ctx.scene = src.scene === '被抱着' ? '抱着' : (src.scene || '')
-  ctx.sceneOther = src.sceneOther || ''
-  ctx.triggers = (src.triggers && src.triggers.length) ? src.triggers.slice() : ['无']
-  ctx.triggerOther = src.triggerOther || ''
-  ctx.fever = !!src.fever
-  ctx.feverTemp = src.feverTemp || ''
-  ctx.preSigns = (src.preSigns || []).slice()
-  ctx.preOther = src.preOther || ''
-  ctx.postSigns = (src.postSigns || []).slice()
-  ctx.postOther = src.postOther || ''
-  ctx.sleepMinutes = src.sleepMinutes != null ? String(src.sleepMinutes) : ''
+  ctx.hasVideo = false
+  ctx.videos = []
+  if (!similar.length) return ctx
+  const ctxs = similar.map((c) => {
+    const x = Object.assign({}, c.context || {})
+    if (x.scene === '被抱着') x.scene = '抱着'
+    return x
+  })
+  ctx.mealRelation = modeScalar(ctxs.map((x) => x.mealRelation))
+  ctx.wakeRelation = modeScalar(ctxs.map((x) => x.wakeRelation))
+  const ex = modeScalar(ctxs.map((x) => x.exercise))
+  if (ex) ctx.exercise = ex
+  const ea = modeScalar(ctxs.map((x) => x.exerciseAte))
+  if (ea) ctx.exerciseAte = ea
+  if (ctx.exercise === '无') ctx.exerciseAte = '不适用'
+  ctx.scene = modeScalar(ctxs.map((x) => x.scene))
+  ctx.fever = modeBool(ctxs.map((x) => x.fever))
+  const tempMean = meanPresent(ctxs.map((x) => x.feverTemp))
+  ctx.feverTemp = (ctx.fever && tempMean != null) ? formatFeverTemp(tempMean) : ''
+  ctx.triggers = majorityMulti(ctxs.map((x) => x.triggers), C.TRIGGERS, '无', ['无'])
+  ctx.preSigns = majorityMulti(ctxs.map((x) => x.preSigns), C.PRE_SIGNS, C.NONE_SIGN, [])
+  ctx.postSigns = majorityMulti(ctxs.map((x) => x.postSigns), C.POST_SIGNS, C.NONE_SIGN, [])
+  const sleepMean = meanPresent(ctxs.map((x) => x.sleepMinutes))
+  ctx.sleepMinutes = ((ctx.postSigns || []).indexOf('睡觉') >= 0 && sleepMean != null)
+    ? String(Math.round(sleepMean))
+    : ''
+  ctx.sceneOther = ctx.scene === '其他'
+    ? dominatingText(ctxs.map((x) => x.sceneOther))
+    : ''
+  ctx.triggerOther = (ctx.triggers || []).indexOf('其他') >= 0
+    ? dominatingText(ctxs.map((x) => x.triggerOther))
+    : ''
+  ctx.preOther = (ctx.preSigns || []).indexOf('其他') >= 0
+    ? dominatingText(ctxs.map((x) => x.preOther))
+    : ''
+  ctx.postOther = (ctx.postSigns || []).indexOf('其他') >= 0
+    ? dominatingText(ctxs.map((x) => x.postOther))
+    : ''
   return ctx
+}
+
+function applyNewClusterPrefill(startDateTime) {
+  const similar = similarClusters(startDateTime)
+  const context = aggregateContext(similar)
+  const seizures = aggregateSeizures(similar)
+  const wake = inferWake(startDateTime)
+  if (wake.value && !context.wakeRelation) context.wakeRelation = wake.value
+  return {
+    context,
+    seizures,
+    prefillN: similar.length,
+    wakeHint: wake.hint
+  }
 }
 
 function inferWake(startDateTime) {
@@ -117,24 +335,16 @@ function stateFromCluster(c) {
     const startDate = dateUtil.formatDate(now)
     const startTimeOnly = dateUtil.pad(now.getHours()) + ':' + dateUtil.pad(now.getMinutes())
     const startDateTime = startDate + ' ' + startTimeOnly
-    const similar = similarClusters(startDateTime)
-    let context = emptyContext()
-    let prefillN = 0
-    if (similar.length) {
-      context = copyPrefillContext(similar[0].context || {})
-      prefillN = similar.length
-    }
-    const wake = inferWake(startDateTime)
-    if (wake.value && !context.wakeRelation) context.wakeRelation = wake.value
+    const pre = applyNewClusterPrefill(startDateTime)
     return {
       id: '',
       startLocal: toLocalValue(startDate, startTimeOnly),
       endLocal: '',
-      seizures: [emptySeizure()],
-      context,
+      seizures: pre.seizures,
+      context: pre.context,
       note: '',
-      prefillN,
-      wakeHint: wake.hint
+      prefillN: pre.prefillN,
+      wakeHint: pre.wakeHint
     }
   }
   const ctx = Object.assign(emptyContext(), c.context || {})
@@ -353,6 +563,25 @@ export function renderClusterForm(query = {}) {
 
     function bindAll() {
       bindNav(root)
+      root.querySelector('#startLocal')?.addEventListener('change', () => {
+        readScalarInputs()
+        if (state.id) return
+        const keptNote = state.note
+        const keptEnd = state.endLocal
+        const keptVideos = (state.context.videos || []).slice()
+        const keptHasVideo = !!state.context.hasVideo
+        const startDateTime = (state.startLocal || '').replace('T', ' ')
+        const pre = applyNewClusterPrefill(startDateTime)
+        pre.context.videos = keptVideos
+        pre.context.hasVideo = keptHasVideo
+        state.context = pre.context
+        state.seizures = pre.seizures
+        state.prefillN = pre.prefillN
+        state.wakeHint = pre.wakeHint
+        state.note = keptNote
+        state.endLocal = keptEnd
+        remount()
+      })
       root.querySelector('#add-sz')?.addEventListener('click', () => {
         readScalarInputs()
         state.seizures.push(emptySeizure())

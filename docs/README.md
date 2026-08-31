@@ -1,6 +1,6 @@
-# 发作记录（Web / PWA）
+# 芽宝恢复日记（Web / PWA）
 
-家庭癫痫**发作串次日记**的静态网页版，功能对齐微信小程序 `wechat-seizure-diary`。数据仅保存在本机浏览器（localStorage + IndexedDB 视频），适合 GitHub Pages、iPhone Safari「添加到主屏幕」。
+**家庭招呼记录**的静态网页版，功能对齐微信小程序 `wechat-seizure-diary`。数据仅保存在本机浏览器（localStorage + IndexedDB 视频），适合 GitHub Pages、iPhone Safari「添加到主屏幕」。
 
 ## 功能概览
 
