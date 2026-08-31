@@ -1,10 +1,11 @@
-// Access password gate DISABLED — file kept unused; app routes without gate.
 /**
- * Device access gate: set / unlock 访问密码, remember this device.
- * Password hash + version live in settings; device session in local/sessionStorage.
+ * Site access gate: one password (Supabase account), remember this device forever.
+ * No family / invite / register UI.
  */
 import * as storage from './storage.js'
 import { toast } from './ui.js'
+import { getGateEmail, ensureLocalFileConfig } from './config.js'
+import * as cloud from './cloud-sync.js'
 
 const DEVICE_SESSION_KEY = 'ssd_device_session_v1'
 
@@ -56,14 +57,11 @@ export function isUnlocked() {
   return false
 }
 
-export function setDeviceSession({ remember }) {
+export function setDeviceSession({ remember } = { remember: true }) {
   const version = getAccessPasswordVersion()
   clearSessionStores()
-  if (remember) {
-    writeSession(localStorage, { version, remember: true })
-  } else {
-    writeSession(sessionStorage, { version, remember: false })
-  }
+  writeSession(localStorage, { version, remember: true })
+  return remember
 }
 
 export function clearDeviceSession() {
@@ -72,7 +70,7 @@ export function clearDeviceSession() {
 
 /**
  * Persist a new access password hash, bump version (invalidates other devices),
- * and unlock this device.
+ * and unlock this device forever.
  */
 export async function setAccessPassword(plain, { remember = true, bump = true } = {}) {
   const password = String(plain || '').trim()
@@ -88,19 +86,8 @@ export async function setAccessPassword(plain, { remember = true, bump = true } 
     accessPasswordHash: hash,
     accessPasswordVersion: version
   })
-  setDeviceSession({ remember: !!remember })
+  setDeviceSession({ remember: true })
   return { version }
-}
-
-/**
- * If access password not configured yet, adopt this plain password (e.g. family join password).
- */
-export async function syncAccessPasswordIfUnset(plain, { remember = true } = {}) {
-  if (hasAccessPassword()) return false
-  const password = String(plain || '').trim()
-  if (!password) return false
-  await setAccessPassword(password, { remember, bump: true })
-  return true
 }
 
 export async function verifyAccessPassword(plain) {
@@ -111,108 +98,135 @@ export async function verifyAccessPassword(plain) {
   return hash === s.accessPasswordHash
 }
 
-export async function unlockWithPassword(plain, { remember = true } = {}) {
+export async function unlockWithPassword(plain) {
   const ok = await verifyAccessPassword(plain)
   if (!ok) throw new Error('密码不正确')
-  setDeviceSession({ remember: !!remember })
+  setDeviceSession({ remember: true })
   return true
 }
 
-/** Change access password from settings; invalidates other remembered devices. */
-export async function changeAccessPassword(plain, { remember = true } = {}) {
-  return setAccessPassword(plain, { remember, bump: true })
-}
-
-/**
- * After admin resets family join password: update access hash to match and bump version.
- * Keeps this device unlocked.
- */
-export async function onJoinPasswordReset(newPlain, { remember = true } = {}) {
-  const password = String(newPlain || '').trim()
-  if (!password) return
-  await setAccessPassword(password, { remember, bump: true })
+/** After a successful cloud sign-in: store hash + remember this device forever. */
+export async function adoptPasswordAfterLogin(plain) {
+  const password = String(plain || '').trim()
+  if (!password) throw new Error('请输入密码')
+  const same = hasAccessPassword() && await verifyAccessPassword(password)
+  if (same) {
+    setDeviceSession({ remember: true })
+    return { version: getAccessPasswordVersion() }
+  }
+  return setAccessPassword(password, { remember: true, bump: true })
 }
 
 export function renderGate() {
-  if (!hasAccessPassword()) {
-    return `
+  return `
+      <div class="auth-gate" data-page="auth-gate">
+        <div class="auth-gate-card card">
+          <div class="auth-gate-brand">📔</div>
+          <h2 class="auth-gate-title">芽宝发作日记</h2>
+          <p class="muted auth-gate-desc">请输入访问密码进入。本机将记住，无需反复输入。</p>
+          <div class="field">
+            <label>密码</label>
+            <input type="password" id="auth-pw" autocomplete="current-password" placeholder="请输入密码" />
+          </div>
+          <button type="button" class="btn mt-12" id="auth-unlock">进入</button>
+          <button type="button" class="btn ghost mt-8" id="auth-forgot">忘记密码</button>
+        </div>
+      </div>`
+}
+
+export function renderRecoveryForm() {
+  return `
       <div class="auth-gate" data-page="auth-gate">
         <div class="auth-gate-card card">
           <div class="auth-gate-brand">🔐</div>
-          <h2 class="auth-gate-title">设置访问密码</h2>
-          <p class="muted auth-gate-desc">首次使用请设置密码。勾选「记住这台设备」后，下次打开无需再输入。</p>
+          <h2 class="auth-gate-title">设置新密码</h2>
+          <p class="muted auth-gate-desc">请设置新的访问密码，之后本机将记住。</p>
           <div class="field">
-            <label>访问密码</label>
-            <input type="password" id="auth-pw" autocomplete="new-password" placeholder="请输入密码" />
+            <label>新密码</label>
+            <input type="password" id="auth-pw" autocomplete="new-password" placeholder="至少 6 位" />
           </div>
           <div class="field">
             <label>确认密码</label>
             <input type="password" id="auth-pw2" autocomplete="new-password" placeholder="再次输入" />
           </div>
-          <label class="checkbox-row">
-            <input type="checkbox" id="auth-remember" checked />
-            <span>记住这台设备</span>
-          </label>
-          <button type="button" class="btn mt-12" id="auth-setup">开始使用</button>
+          <button type="button" class="btn mt-12" id="auth-set-pw">保存并进入</button>
         </div>
       </div>`
-  }
-  return `
-    <div class="auth-gate" data-page="auth-gate">
-      <div class="auth-gate-card card">
-        <div class="auth-gate-brand">🔐</div>
-        <h2 class="auth-gate-title">解锁设备</h2>
-        <p class="muted auth-gate-desc">请输入访问密码进入发作日记。</p>
-        <div class="field">
-          <label>访问密码</label>
-          <input type="password" id="auth-pw" autocomplete="current-password" placeholder="请输入密码" />
-        </div>
-        <label class="checkbox-row">
-          <input type="checkbox" id="auth-remember" checked />
-          <span>记住这台设备</span>
-        </label>
-        <button type="button" class="btn mt-12" id="auth-unlock">进入</button>
-      </div>
-    </div>`
+}
+
+async function gateEmail() {
+  await ensureLocalFileConfig()
+  return getGateEmail()
 }
 
 export function mountGate(root, onUnlocked) {
-  const rememberEl = () => !!root.querySelector('#auth-remember')?.checked
-
-  root.querySelector('#auth-setup')?.addEventListener('click', async () => {
-    const pw = root.querySelector('#auth-pw')?.value || ''
-    const pw2 = root.querySelector('#auth-pw2')?.value || ''
-    if (!pw.trim()) { toast('请设置访问密码'); return }
-    if (pw.trim() !== pw2.trim()) { toast('两次密码不一致'); return }
-    try {
-      await setAccessPassword(pw, { remember: rememberEl(), bump: true })
-      toast('已设置')
-      if (typeof onUnlocked === 'function') onUnlocked()
-    } catch (err) {
-      toast((err.message || '失败').slice(0, 40))
-    }
-  })
-
-  root.querySelector('#auth-unlock')?.addEventListener('click', async () => {
+  const go = async () => {
     const pw = root.querySelector('#auth-pw')?.value || ''
     if (!pw.trim()) { toast('请输入密码'); return }
+    const btn = root.querySelector('#auth-unlock')
+    if (btn) btn.disabled = true
     try {
-      await unlockWithPassword(pw, { remember: rememberEl() })
-      toast('已解锁')
+      const email = await gateEmail()
+      if (!email) throw new Error('未配置登录邮箱')
+      await cloud.login(email, pw)
+      await adoptPasswordAfterLogin(pw)
+      toast('已进入')
       if (typeof onUnlocked === 'function') onUnlocked()
     } catch (err) {
-      toast('密码不正确')
+      toast((err.message || '密码不正确').slice(0, 60))
+    } finally {
+      if (btn) btn.disabled = false
+    }
+  }
+
+  root.querySelector('#auth-unlock')?.addEventListener('click', go)
+  root.querySelector('#auth-pw')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') go()
+  })
+  root.querySelector('#auth-forgot')?.addEventListener('click', async () => {
+    const btn = root.querySelector('#auth-forgot')
+    if (btn) btn.disabled = true
+    try {
+      const email = await gateEmail()
+      if (!email) throw new Error('未配置登录邮箱')
+      const redirectTo = location.origin + location.pathname
+      await cloud.recoverPassword(email, redirectTo)
+      toast('已发送重置邮件，请查收后点链接设置新密码', 3200)
+    } catch (err) {
+      toast((err.message || '发送失败').slice(0, 60))
+    } finally {
+      if (btn) btn.disabled = false
     }
   })
+}
 
-  root.querySelector('#auth-pw')?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      const btn = root.querySelector('#auth-setup') || root.querySelector('#auth-unlock')
-      btn?.click()
+export function mountRecoveryForm(root, onUnlocked) {
+  const go = async () => {
+    const pw = root.querySelector('#auth-pw')?.value || ''
+    const pw2 = root.querySelector('#auth-pw2')?.value || ''
+    if (!pw.trim()) { toast('请设置新密码'); return }
+    if (pw.trim() !== pw2.trim()) { toast('两次密码不一致'); return }
+    if (pw.trim().length < 6) { toast('密码至少 6 位'); return }
+    const btn = root.querySelector('#auth-set-pw')
+    if (btn) btn.disabled = true
+    try {
+      await cloud.updateAccountPassword(pw.trim())
+      try { await cloud.bootstrapAfterAuth({}) } catch (e) { /* keep going */ }
+      await setAccessPassword(pw.trim(), { remember: true, bump: true })
+      toast('密码已更新')
+      if (typeof onUnlocked === 'function') onUnlocked()
+    } catch (err) {
+      toast((err.message || '失败').slice(0, 60))
+    } finally {
+      if (btn) btn.disabled = false
     }
+  }
+  root.querySelector('#auth-set-pw')?.addEventListener('click', go)
+  root.querySelector('#auth-pw')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') root.querySelector('#auth-pw2')?.focus()
   })
   root.querySelector('#auth-pw2')?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') root.querySelector('#auth-setup')?.click()
+    if (e.key === 'Enter') go()
   })
 }
 

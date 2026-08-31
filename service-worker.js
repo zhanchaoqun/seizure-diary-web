@@ -1,4 +1,4 @@
-const CACHE = 'ssd-shell-v1'
+const CACHE = 'ssd-shell-v2'
 const SHELL = [
   './',
   './index.html',
@@ -23,6 +23,11 @@ const SHELL = [
   './js/pages/regimen-form.js',
   './js/pages/family-page.js',
   './js/pages/import-export.js',
+  './js/pages/other-form.js',
+  './js/auth-gate.js',
+  './js/config.js',
+  './js/cloud-sync.js',
+  './js/supabase.js',
   './sample/diary-sample.js',
   './manifest.webmanifest',
   './icons/icon-192.png',

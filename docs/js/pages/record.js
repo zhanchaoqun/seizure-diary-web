@@ -47,7 +47,7 @@ export function renderRecord(query = {}) {
     : clusters
 
   const html = `
-    ${topbar('记录')}
+    ${topbar('全部记录', { back: true, backHash: '#/' })}
     <div class="page page-record" data-page="record">
       <div class="tabs">
         <button type="button" class="${sub === 'clusters' ? 'active' : ''}" data-sub="clusters">发作记录</button>

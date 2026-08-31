@@ -37,34 +37,126 @@ function emptyContext() {
   }
 }
 
+function minutesOfDay(str) {
+  const t = (str || '').replace('T', ' ')
+  const m = t.match(/(\d{1,2}):(\d{2})/)
+  if (!m) return null
+  return (+m[1]) * 60 + (+m[2])
+}
+
+function similarClusters(startDateTime, excludeId) {
+  const target = minutesOfDay(startDateTime)
+  if (target == null) return []
+  const windowMin = 90
+  return storage.getClusters().filter((c) => {
+    if (excludeId && c.id === excludeId) return false
+    const m = minutesOfDay(c.startTime)
+    if (m == null) return false
+    let diff = Math.abs(m - target)
+    if (diff > 12 * 60) diff = 24 * 60 - diff
+    return diff <= windowMin
+  })
+}
+
+function copyPrefillContext(src) {
+  const ctx = emptyContext()
+  if (!src) return ctx
+  ctx.mealRelation = src.mealRelation || ''
+  ctx.wakeRelation = src.wakeRelation || ''
+  ctx.exercise = src.exercise || '无'
+  ctx.exerciseAte = src.exerciseAte || '不适用'
+  ctx.scene = src.scene === '被抱着' ? '抱着' : (src.scene || '')
+  ctx.sceneOther = src.sceneOther || ''
+  ctx.triggers = (src.triggers && src.triggers.length) ? src.triggers.slice() : ['无']
+  ctx.triggerOther = src.triggerOther || ''
+  ctx.fever = !!src.fever
+  ctx.feverTemp = src.feverTemp || ''
+  ctx.preSigns = (src.preSigns || []).slice()
+  ctx.preOther = src.preOther || ''
+  ctx.postSigns = (src.postSigns || []).slice()
+  ctx.postOther = src.postOther || ''
+  ctx.sleepMinutes = src.sleepMinutes != null ? String(src.sleepMinutes) : ''
+  return ctx
+}
+
+function inferWake(startDateTime) {
+  const date = (startDateTime || '').slice(0, 10)
+  const rec = date ? storage.getDailySleep(date) : null
+  if (!rec || !rec.wake) {
+    return { value: '', hint: '未找到睡眠记录，请手选' }
+  }
+  const startMin = minutesOfDay(startDateTime)
+  const wakeMin = minutesOfDay(rec.wake)
+  if (startMin == null || wakeMin == null) {
+    return { value: '', hint: '未找到睡眠记录，请手选' }
+  }
+  let diff = startMin - wakeMin
+  if (diff < 0) diff += 24 * 60
+  let value = '醒后>2h'
+  if (diff < 30) value = '刚醒(<30m)'
+  else if (diff < 60) value = '醒后30-60m'
+  else if (diff < 120) value = '醒后1-2h'
+  return { value, hint: '根据今早起床 ' + rec.wake + ' 估算' }
+}
+
+function toLocalValue(dateStr, timeStr) {
+  if (!dateStr || !timeStr) return ''
+  return dateStr + 'T' + timeStr
+}
+
+function splitLocalValue(v) {
+  if (!v) return { date: '', time: '' }
+  const s = String(v).replace(' ', 'T')
+  const [d, t] = s.split('T')
+  return { date: d || '', time: (t || '').slice(0, 5) }
+}
+
 function stateFromCluster(c) {
   const now = new Date()
   if (!c) {
+    const startDate = dateUtil.formatDate(now)
+    const startTimeOnly = dateUtil.pad(now.getHours()) + ':' + dateUtil.pad(now.getMinutes())
+    const startDateTime = startDate + ' ' + startTimeOnly
+    const similar = similarClusters(startDateTime)
+    let context = emptyContext()
+    let prefillN = 0
+    if (similar.length) {
+      context = copyPrefillContext(similar[0].context || {})
+      prefillN = similar.length
+    }
+    const wake = inferWake(startDateTime)
+    if (wake.value && !context.wakeRelation) context.wakeRelation = wake.value
     return {
       id: '',
-      startDate: dateUtil.formatDate(now),
-      startTimeOnly: dateUtil.pad(now.getHours()) + ':' + dateUtil.pad(now.getMinutes()),
-      endTimeOnly: '',
+      startLocal: toLocalValue(startDate, startTimeOnly),
+      endLocal: '',
       seizures: [emptySeizure()],
-      context: emptyContext(),
-      note: ''
+      context,
+      note: '',
+      prefillN,
+      wakeHint: wake.hint
     }
   }
   const ctx = Object.assign(emptyContext(), c.context || {})
+  if (ctx.scene === '被抱着') ctx.scene = '抱着'
   ctx.videos = (ctx.videos || []).map((v) => Object.assign({}, v, {
     sizeMb: ((v.size || 0) / (1024 * 1024)).toFixed(1)
   }))
+  const wake = inferWake(c.startTime)
   return {
     id: c.id,
-    startDate: dateUtil.toPickerDate(c.startTime),
-    startTimeOnly: dateUtil.toPickerTime(c.startTime),
-    endTimeOnly: c.endTime ? dateUtil.toPickerTime(c.endTime) : '',
+    startLocal: toLocalValue(dateUtil.toPickerDate(c.startTime), dateUtil.toPickerTime(c.startTime)),
+    endLocal: c.endTime
+      ? toLocalValue(dateUtil.toPickerDate(c.endTime), dateUtil.toPickerTime(c.endTime))
+      : '',
     seizures: (c.seizures || []).map((s) => Object.assign({}, emptySeizure(), s, {
       durationSec: s.durationSec != null ? String(s.durationSec) : '',
       count: s.count != null ? String(s.count) : '1'
     })),
     context: ctx,
-    note: c.note || ''
+    note: c.note || '',
+    prefillN: 0,
+    wakeHint: wake.hint
   }
 }
 
@@ -72,7 +164,7 @@ function renderSeizures(seizures) {
   return seizures.map((s, idx) => `
     <div class="seizure-card" data-sz="${idx}">
       <div class="row-between mb-8">
-        <strong>发作 ${idx + 1}</strong>
+        <strong>发作${idx + 1}</strong>
         ${seizures.length > 1 ? `<button type="button" class="btn sm danger" data-rm-sz="${idx}">移除</button>` : ''}
       </div>
       <div class="section-label">类型</div>
@@ -82,7 +174,7 @@ function renderSeizures(seizures) {
         `).join('')}
       </div>
       <div class="field mt-8">
-        <label>次数</label>
+        <label>次数 <span class="req">*</span></label>
         <input type="number" min="1" inputmode="numeric" data-count="${idx}" value="${escapeHtml(s.count)}" />
       </div>
       ${s.type === C.SEIZURE_TYPE_TONIC ? `
@@ -106,25 +198,21 @@ function renderForm(state) {
   const showTriggerOther = (ctx.triggers || []).indexOf('其他') >= 0
   const showPreOther = (ctx.preSigns || []).indexOf('其他') >= 0
   const showPostOther = (ctx.postSigns || []).indexOf('其他') >= 0
+  const showExerciseEat = ctx.exercise && ctx.exercise !== '无'
 
   return `
-    ${topbar(state.id ? '编辑串次' : '新增串次', { back: true, backHash: '#/record' })}
+    ${topbar(state.id ? '编辑串次' : '发作串次', { back: true, backHash: state.id ? '#/record' : '#/' })}
     <div class="page" data-page="cluster-form">
       <div class="card">
         <div class="card-title">1. 时间</div>
         <div class="field">
-          <label>开始日期 *</label>
-          <input type="date" id="startDate" value="${escapeHtml(state.startDate)}" required />
+          <label>开始 <span class="req">*</span></label>
+          <input type="datetime-local" id="startLocal" value="${escapeHtml(state.startLocal)}" required />
         </div>
-        <div class="field-inline">
-          <div class="field" style="flex:1;margin:0">
-            <label>开始时间 *</label>
-            <input type="time" id="startTimeOnly" value="${escapeHtml(state.startTimeOnly)}" required />
-          </div>
-          <div class="field" style="flex:1;margin:0">
-            <label>结束时间（可选，同日）</label>
-            <input type="time" id="endTimeOnly" value="${escapeHtml(state.endTimeOnly)}" />
-          </div>
+        <div class="field">
+          <label>结束</label>
+          <input type="datetime-local" id="endLocal" value="${escapeHtml(state.endLocal)}" />
+          <p class="fab-hint">可选</p>
         </div>
       </div>
 
@@ -135,36 +223,48 @@ function renderForm(state) {
       </div>
 
       <div class="card">
-        <div class="card-title">3. 情境</div>
-        <div class="section-label">距吃饭</div>
-        ${chipHtml(C.MEAL_RELATION, ctx.mealRelation, { field: 'mealRelation' })}
-        <div class="section-label">距离睡醒</div>
-        ${chipHtml(C.WAKE_RELATION, ctx.wakeRelation, { field: 'wakeRelation' })}
-        <div class="section-label">已经运动</div>
-        ${chipHtml(C.EXERCISE, ctx.exercise, { field: 'exercise' })}
-        <div class="section-label">运动中饮食</div>
-        ${chipHtml(C.EXERCISE_EAT, ctx.exerciseAte, { field: 'exerciseAte' })}
+        <div class="card-title">3. 本串情境</div>
+        ${state.prefillN ? `<p class="muted mb-8">已按相近时刻 ${state.prefillN} 次记录预填</p>` : ''}
         <div class="section-label">场景</div>
         ${chipHtml(C.SCENE, ctx.scene, { field: 'scene' })}
         ${showSceneOther ? `<div class="field mt-8"><label>场景其他</label><input type="text" id="sceneOther" value="${escapeHtml(ctx.sceneOther)}" /></div>` : ''}
-        <div class="section-label">诱因（可多选）</div>
-        ${chipHtml(C.TRIGGERS, ctx.triggers, { multi: true, field: 'triggers' })}
-        ${showTriggerOther ? `<div class="field mt-8"><label>诱因其他</label><input type="text" id="triggerOther" value="${escapeHtml(ctx.triggerOther)}" /></div>` : ''}
-        <div class="checkbox-row mt-8">
-          <input type="checkbox" id="fever" ${ctx.fever ? 'checked' : ''} />
-          <label for="fever">发烧</label>
-        </div>
-        ${ctx.fever ? `<div class="field"><label>体温 ℃</label><input type="number" step="0.1" id="feverTemp" value="${escapeHtml(ctx.feverTemp)}" placeholder="如 38.5" /></div>` : ''}
-        <div class="section-label">发作前（可多选）</div>
+
+        <div class="section-label">发作期表现（可多选）</div>
         ${chipHtml(C.PRE_SIGNS, ctx.preSigns, { multi: true, field: 'preSigns' })}
-        ${showPreOther ? `<div class="field mt-8"><label>发作前其他</label><input type="text" id="preOther" value="${escapeHtml(ctx.preOther)}" /></div>` : ''}
-        <div class="section-label">发作后（可多选）</div>
+        ${showPreOther ? `<div class="field mt-8"><label>发作期其他</label><input type="text" id="preOther" value="${escapeHtml(ctx.preOther)}" /></div>` : ''}
+
+        <div class="section-label">发作后表现（可多选）</div>
         ${chipHtml(C.POST_SIGNS, ctx.postSigns, { multi: true, field: 'postSigns' })}
         ${showPostOther ? `<div class="field mt-8"><label>发作后其他</label><input type="text" id="postOther" value="${escapeHtml(ctx.postOther)}" /></div>` : ''}
         ${showSleep ? `<div class="field mt-8"><label>睡多久（分钟）</label><input type="number" id="sleepMinutes" value="${escapeHtml(ctx.sleepMinutes)}" /></div>` : ''}
-        <div class="checkbox-row mt-8">
-          <input type="checkbox" id="hasVideo" ${ctx.hasVideo ? 'checked' : ''} />
-          <label for="hasVideo">有视频</label>
+
+        <div class="section-label">诱因（可多选）</div>
+        ${chipHtml(C.TRIGGERS, ctx.triggers, { multi: true, field: 'triggers' })}
+        ${showTriggerOther ? `<div class="field mt-8"><label>诱因其他</label><input type="text" id="triggerOther" value="${escapeHtml(ctx.triggerOther)}" /></div>` : ''}
+
+        <div class="switch-row">
+          <span>今天发烧</span>
+          <input type="checkbox" class="switch" id="fever" ${ctx.fever ? 'checked' : ''} />
+        </div>
+        ${ctx.fever ? `<div class="field"><label>体温 ℃</label><input type="number" step="0.1" id="feverTemp" value="${escapeHtml(ctx.feverTemp)}" placeholder="如 38.5" /></div>` : ''}
+
+        <div class="section-label">距吃饭</div>
+        ${chipHtml(C.MEAL_RELATION, ctx.mealRelation, { field: 'mealRelation' })}
+
+        <div class="section-label">距离睡眠</div>
+        <p class="muted mb-8">${escapeHtml(state.wakeHint || '未找到睡眠记录，请手选')}</p>
+        ${chipHtml(C.WAKE_RELATION, ctx.wakeRelation, { field: 'wakeRelation' })}
+
+        <div class="section-label">已经运动</div>
+        ${chipHtml(C.EXERCISE, ctx.exercise, { field: 'exercise' })}
+        ${showExerciseEat ? `
+          <div class="section-label">运动中饮食</div>
+          ${chipHtml(C.EXERCISE_EAT, ctx.exerciseAte, { field: 'exerciseAte' })}
+        ` : ''}
+
+        <div class="switch-row">
+          <span>有视频</span>
+          <input type="checkbox" class="switch" id="hasVideo" ${ctx.hasVideo ? 'checked' : ''} />
         </div>
         <div class="mt-8" id="video-section" style="${ctx.hasVideo ? '' : 'display:none'}">
           <input type="file" id="videoFile" accept="video/*" capture="environment" style="width:100%" />
@@ -195,6 +295,16 @@ function renderForm(state) {
     </div>`
 }
 
+function toggleExclusive(arr, v, noneLabel) {
+  let next = (arr || []).slice()
+  if (v === noneLabel) return [noneLabel]
+  next = next.filter((x) => x !== noneLabel)
+  const i = next.indexOf(v)
+  if (i >= 0) next.splice(i, 1)
+  else next.push(v)
+  return next
+}
+
 export function renderClusterForm(query = {}) {
   const cluster = query.id ? storage.getClusterById(query.id) : null
   let state = stateFromCluster(cluster)
@@ -209,13 +319,11 @@ export function renderClusterForm(query = {}) {
     }
 
     function readScalarInputs() {
-      const sd = root.querySelector('#startDate')
-      const st = root.querySelector('#startTimeOnly')
-      const et = root.querySelector('#endTimeOnly')
+      const sl = root.querySelector('#startLocal')
+      const el = root.querySelector('#endLocal')
       const note = root.querySelector('#note')
-      if (sd) state.startDate = sd.value
-      if (st) state.startTimeOnly = st.value
-      if (et) state.endTimeOnly = et.value
+      if (sl) state.startLocal = sl.value
+      if (el) state.endLocal = el.value
       if (note) state.note = note.value
       const so = root.querySelector('#sceneOther')
       if (so) state.context.sceneOther = so.value
@@ -281,27 +389,30 @@ export function renderClusterForm(query = {}) {
               if (field === 'scene' && v !== '其他') state.context.sceneOther = ''
               if (field === 'exercise' && v === '无') state.context.exerciseAte = '不适用'
             } else {
-              let arr = (state.context[field] || []).slice()
               if (field === 'triggers') {
-                if (v === '无') arr = ['无']
+                if (v === '无') state.context.triggers = ['无']
                 else {
-                  arr = arr.filter((x) => x !== '无')
+                  let arr = (state.context.triggers || []).filter((x) => x !== '无')
                   const i = arr.indexOf(v)
                   if (i >= 0) arr.splice(i, 1)
                   else arr.push(v)
                   if (!arr.length) arr = ['无']
+                  state.context.triggers = arr
+                }
+                if ((state.context.triggers || []).indexOf('其他') < 0) state.context.triggerOther = ''
+              } else if (field === 'preSigns' || field === 'postSigns') {
+                state.context[field] = toggleExclusive(state.context[field], v, C.NONE_SIGN)
+                if (field === 'preSigns' && (state.context.preSigns || []).indexOf('其他') < 0) state.context.preOther = ''
+                if (field === 'postSigns') {
+                  if ((state.context.postSigns || []).indexOf('其他') < 0) state.context.postOther = ''
+                  if ((state.context.postSigns || []).indexOf('睡觉') < 0) state.context.sleepMinutes = ''
                 }
               } else {
+                let arr = (state.context[field] || []).slice()
                 const i = arr.indexOf(v)
                 if (i >= 0) arr.splice(i, 1)
                 else arr.push(v)
-              }
-              state.context[field] = arr
-              if (field === 'triggers' && arr.indexOf('其他') < 0) state.context.triggerOther = ''
-              if (field === 'preSigns' && arr.indexOf('其他') < 0) state.context.preOther = ''
-              if (field === 'postSigns' && arr.indexOf('其他') < 0) {
-                state.context.postOther = ''
-                if (arr.indexOf('睡觉') < 0) state.context.sleepMinutes = ''
+                state.context[field] = arr
               }
             }
             remount()
@@ -372,7 +483,8 @@ export function renderClusterForm(query = {}) {
 
       root.querySelector('#save-cluster')?.addEventListener('click', () => {
         readScalarInputs()
-        if (!state.startDate || !state.startTimeOnly) {
+        const startParts = splitLocalValue(state.startLocal)
+        if (!startParts.date || !startParts.time) {
           toast('请填写开始时间'); return
         }
         if (!state.seizures.length) { toast('请至少添加一次发作'); return }
@@ -384,9 +496,11 @@ export function renderClusterForm(query = {}) {
             toast(`发作${i + 1}请填写具体情况`); return
           }
         }
-        const startTime = dateUtil.combineDateTime(state.startDate, state.startTimeOnly)
-        const endOnly = (state.endTimeOnly || '').trim()
-        const endTime = endOnly ? dateUtil.combineDateTime(state.startDate, endOnly) : ''
+        const startTime = dateUtil.combineDateTime(startParts.date, startParts.time)
+        const endParts = splitLocalValue(state.endLocal)
+        const endTime = (endParts.date && endParts.time)
+          ? dateUtil.combineDateTime(endParts.date, endParts.time)
+          : ''
         const seizures = state.seizures.map((s) => ({
           id: s.id || storage.uid('sz'),
           type: s.type,
@@ -426,7 +540,7 @@ export function renderClusterForm(query = {}) {
         storage.upsertCluster(cluster)
         try { cloud.schedulePush() } catch (e) { /* ignore */ }
         toast('已保存')
-        setTimeout(() => { location.hash = '#/record' }, 350)
+        setTimeout(() => { location.hash = '#/' }, 350)
       })
 
       root.querySelector('#del-cluster')?.addEventListener('click', async () => {
@@ -435,7 +549,7 @@ export function renderClusterForm(query = {}) {
         if (!ok) return
         for (const v of (state.context.videos || [])) await videoUtil.removeLocalVideo(v)
         storage.deleteCluster(state.id)
-        location.hash = '#/record'
+        location.hash = '#/'
       })
     }
 

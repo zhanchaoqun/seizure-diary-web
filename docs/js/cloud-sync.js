@@ -146,6 +146,27 @@ export async function signInMagicLink(email) {
   return data
 }
 
+export async function recoverPassword(email, redirectTo) {
+  const sb = await requireClient()
+  const { data, error } = await sb.auth.resetPasswordForEmail(
+    String(email || '').trim(),
+    { redirectTo: redirectTo || (location.origin + location.pathname) }
+  )
+  if (error) throw error
+  return data
+}
+
+export async function updateAccountPassword(password) {
+  const sb = await requireClient()
+  const pw = String(password || '')
+  if (pw.length < 6) throw new Error('密码至少 6 位')
+  const { data, error } = await sb.auth.updateUser({ password: pw })
+  if (error) throw error
+  const { data: sess } = await sb.auth.getSession()
+  cachedUser = sess?.session?.user || cachedUser
+  return data
+}
+
 export async function signOut() {
   await stopRealtime()
   const sb = await getSupabase()

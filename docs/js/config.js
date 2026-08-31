@@ -22,10 +22,11 @@ export async function ensureLocalFileConfig() {
     const mod = await import('./config.local.js')
     localFileConfig = {
       url: (mod.SUPABASE_URL || '').trim(),
-      anonKey: (mod.SUPABASE_ANON_KEY || '').trim()
+      anonKey: (mod.SUPABASE_ANON_KEY || '').trim(),
+      gateEmail: (mod.GATE_EMAIL || '').trim()
     }
   } catch (e) {
-    localFileConfig = { url: '', anonKey: '' }
+    localFileConfig = { url: '', anonKey: '', gateEmail: '' }
   }
   return localFileConfig
 }
@@ -54,16 +55,26 @@ export function clearLsConfig() {
 /**
  * Sync snapshot (LS + placeholders). Call ensureLocalFileConfig() first for file override.
  */
+function gateEmailOf() {
+  return (localFileConfig && localFileConfig.gateEmail) || ''
+}
+
 export function getConfigSync() {
   const ls = readLsConfig()
-  if (ls && ls.url && ls.anonKey) return { ...ls, source: 'localStorage' }
+  if (ls && ls.url && ls.anonKey) {
+    return { ...ls, gateEmail: gateEmailOf(), source: 'localStorage' }
+  }
   if (localFileConfig && localFileConfig.url && localFileConfig.anonKey) {
     return { ...localFileConfig, source: 'config.local.js' }
   }
   if (PLACEHOLDER.url && PLACEHOLDER.anonKey) {
-    return { ...PLACEHOLDER, source: 'placeholder' }
+    return { ...PLACEHOLDER, gateEmail: gateEmailOf(), source: 'placeholder' }
   }
-  return { url: '', anonKey: '', source: 'none' }
+  return { url: '', anonKey: '', gateEmail: gateEmailOf(), source: 'none' }
+}
+
+export function getGateEmail() {
+  return gateEmailOf()
 }
 
 export async function getConfig() {

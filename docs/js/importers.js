@@ -293,7 +293,9 @@ function importJSON(text) {
   const clusters = (data.clusters || []).map(normalizeCluster)
   const regimens = data.regimens || []
   const dailyDoses = data.dailyDoses || {}
-  return { clusters, regimens, dailyDoses, settings: data.settings || null }
+  const dailySleep = data.dailySleep || {}
+  const otherNotes = data.otherNotes || []
+  return { clusters, regimens, dailyDoses, dailySleep, otherNotes, settings: data.settings || null }
 }
 
 function normalizeCluster(c) {

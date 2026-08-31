@@ -1,2 +1,3 @@
 export const SUPABASE_URL = 'https://hbraxioyzynuqtedxwhx.supabase.co'
 export const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhicmF4aW95enludXF0ZWR4d2h4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc0Mzc5OTUsImV4cCI6MjEwMzAxMzk5NX0.l5lbpKuz2XX3tDuy-RxNf6pQ6AIUHoXZ5s3CrbD8Lhw'
+export const GATE_EMAIL = 'cqzhan7@gmail.com'

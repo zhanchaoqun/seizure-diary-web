@@ -2,6 +2,8 @@ const KEYS = {
   clusters: 'ssd_clusters_v1',
   regimens: 'ssd_regimens_v1',
   dailyDoses: 'ssd_daily_doses_v1',
+  dailySleep: 'ssd_daily_sleep_v1',
+  otherNotes: 'ssd_other_notes_v1',
   settings: 'ssd_settings_v1',
   meta: 'ssd_meta_v1',
   family: 'ssd_family_v1',
@@ -41,6 +43,8 @@ export function ensureInit() {
   if (lsGet(KEYS.clusters, null) == null) lsSet(KEYS.clusters, [])
   if (lsGet(KEYS.regimens, null) == null) lsSet(KEYS.regimens, [])
   if (lsGet(KEYS.dailyDoses, null) == null) lsSet(KEYS.dailyDoses, {})
+  if (lsGet(KEYS.dailySleep, null) == null) lsSet(KEYS.dailySleep, {})
+  if (lsGet(KEYS.otherNotes, null) == null) lsSet(KEYS.otherNotes, [])
   if (lsGet(KEYS.meta, null) == null) lsSet(KEYS.meta, {})
 }
 
@@ -191,7 +195,54 @@ export function saveDailyDoses(dateStr, record) {
   lsSet(KEYS.dailyDoses, map)
 }
 
-export function replaceAllData({ clusters, regimens, dailyDoses, settings, family, merge }) {
+export function getDailySleepMap() {
+  return lsGet(KEYS.dailySleep, {}) || {}
+}
+
+export function saveDailySleepMap(map) {
+  lsSet(KEYS.dailySleep, map || {})
+}
+
+export function getDailySleep(dateStr) {
+  const map = getDailySleepMap()
+  return map[dateStr] || null
+}
+
+export function saveDailySleep(dateStr, record) {
+  const map = getDailySleepMap()
+  map[dateStr] = record
+  lsSet(KEYS.dailySleep, map)
+}
+
+export function getOtherNotes() {
+  return (lsGet(KEYS.otherNotes, []) || []).slice().sort((a, b) => {
+    return (b.dateTime || '').localeCompare(a.dateTime || '')
+  })
+}
+
+export function saveOtherNotes(list) {
+  lsSet(KEYS.otherNotes, list || [])
+}
+
+export function getOtherNoteById(id) {
+  return getOtherNotes().find((n) => n.id === id) || null
+}
+
+export function upsertOtherNote(note) {
+  const list = lsGet(KEYS.otherNotes, []) || []
+  const idx = list.findIndex((n) => n.id === note.id)
+  if (idx >= 0) list[idx] = note
+  else list.unshift(note)
+  lsSet(KEYS.otherNotes, list)
+  return note
+}
+
+export function deleteOtherNote(id) {
+  const list = (lsGet(KEYS.otherNotes, []) || []).filter((n) => n.id !== id)
+  lsSet(KEYS.otherNotes, list)
+}
+
+export function replaceAllData({ clusters, regimens, dailyDoses, dailySleep, otherNotes, settings, family, merge }) {
   if (merge) {
     if (clusters) {
       const existing = lsGet(KEYS.clusters, []) || []
@@ -212,10 +263,24 @@ export function replaceAllData({ clusters, regimens, dailyDoses, settings, famil
       Object.assign(map, dailyDoses)
       lsSet(KEYS.dailyDoses, map)
     }
+    if (dailySleep) {
+      const map = getDailySleepMap()
+      Object.assign(map, dailySleep)
+      lsSet(KEYS.dailySleep, map)
+    }
+    if (otherNotes) {
+      const existing = lsGet(KEYS.otherNotes, []) || []
+      const byId = {}
+      existing.forEach((n) => { byId[n.id] = n })
+      otherNotes.forEach((n) => { byId[n.id] = n })
+      lsSet(KEYS.otherNotes, Object.values(byId))
+    }
   } else {
     if (clusters) lsSet(KEYS.clusters, clusters)
     if (regimens) lsSet(KEYS.regimens, regimens)
     if (dailyDoses) lsSet(KEYS.dailyDoses, dailyDoses)
+    if (dailySleep) lsSet(KEYS.dailySleep, dailySleep)
+    if (otherNotes) lsSet(KEYS.otherNotes, otherNotes)
   }
   if (settings) setSettings(settings)
   if (family !== undefined) setFamily(family)
@@ -225,6 +290,8 @@ export function clearAll() {
   lsSet(KEYS.clusters, [])
   lsSet(KEYS.regimens, [])
   lsSet(KEYS.dailyDoses, {})
+  lsSet(KEYS.dailySleep, {})
+  lsSet(KEYS.otherNotes, [])
   lsSet(KEYS.meta, {})
   setSettings(DEFAULT_SETTINGS)
 }
