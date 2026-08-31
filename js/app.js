@@ -10,6 +10,7 @@ import { renderMedsDaily } from './pages/meds-daily.js'
 import { renderRegimenForm } from './pages/regimen-form.js'
 import { renderFamily } from './pages/family-page.js'
 import { renderImportExport } from './pages/import-export.js'
+import { renderOtherForm } from './pages/other-form.js'
 
 ensureInit()
 
@@ -52,6 +53,8 @@ async function route() {
       html = renderFamily()
     } else if (path === '/import-export') {
       html = renderImportExport()
+    } else if (path === '/other-form') {
+      html = renderOtherForm(query)
     } else {
       tab = 'home'; html = renderHome()
     }

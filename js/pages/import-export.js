@@ -98,6 +98,8 @@ export function renderImportExport() {
           clusters: data.clusters,
           regimens: data.regimens,
           dailyDoses: data.dailyDoses,
+          dailySleep: data.dailySleep,
+          otherNotes: data.otherNotes,
           settings: data.settings,
           merge
         })

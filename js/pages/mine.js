@@ -57,6 +57,7 @@ export function renderMine() {
           <div class="btn-row mb-8">
             <button type="button" class="btn" id="cloud-register">注册</button>
             <button type="button" class="btn secondary" id="cloud-login">登录</button>
+            <button type="button" class="btn ghost" id="cloud-forgot">忘记密码</button>
           </div>
           <div class="mb-8" id="cloud-join-wrap" hidden>
             <button type="button" class="btn" id="cloud-join-family">加入家庭</button>
@@ -242,6 +243,20 @@ export function renderMine() {
     }
     root.querySelector('#cloud-register')?.addEventListener('click', () => { runAuth('register') })
     root.querySelector('#cloud-login')?.addEventListener('click', () => { runAuth('login') })
+    root.querySelector('#cloud-forgot')?.addEventListener('click', async () => {
+      const email = (root.querySelector('#cloud-email')?.value || '').trim()
+      if (!email) { toast('请先填写邮箱'); return }
+      const btn = root.querySelector('#cloud-forgot')
+      if (btn) btn.disabled = true
+      try {
+        await cloud.sendPasswordRecovery(email)
+        toast('已发送，请检查邮箱')
+      } catch (err) {
+        toast((err.message || '发送失败').slice(0, 60))
+      } finally {
+        if (btn) btn.disabled = false
+      }
+    })
     root.querySelector('#cloud-join-family')?.addEventListener('click', () => { runAuth('join') })
     root.querySelector('#cloud-copy-invite')?.addEventListener('click', async () => {
       let code = root.querySelector('#cloud-invite-display')?.textContent?.trim() || ''

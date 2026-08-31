@@ -36,6 +36,44 @@ function saveSession(session) {
   localStorage.setItem(SESSION_KEY, JSON.stringify(s))
 }
 
+function decodeJwtPayload(token) {
+  try {
+    const raw = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+    return JSON.parse(decodeURIComponent(atob(raw).split('').map((c) =>
+      '%' + c.charCodeAt(0).toString(16).padStart(2, '0')
+    ).join('')))
+  } catch (e) {
+    return {}
+  }
+}
+
+function consumeAuthRedirect() {
+  if (typeof location === 'undefined') return false
+  const hashParams = new URLSearchParams((location.hash || '').replace(/^#/, ''))
+  const queryParams = new URLSearchParams(location.search || '')
+  const accessToken = hashParams.get('access_token') || queryParams.get('access_token')
+  const type = hashParams.get('type') || queryParams.get('type')
+  if (!accessToken || !['magiclink', 'recovery', 'signup', 'invite'].includes(type || '')) return false
+  const claims = decodeJwtPayload(accessToken)
+  saveSession({
+    access_token: accessToken,
+    refresh_token: hashParams.get('refresh_token') || queryParams.get('refresh_token') || '',
+    expires_in: Number(hashParams.get('expires_in') || queryParams.get('expires_in') || 3600),
+    token_type: hashParams.get('token_type') || queryParams.get('token_type') || 'bearer',
+    user: {
+      id: claims.sub || '',
+      email: claims.email || '',
+      aud: claims.aud || 'authenticated',
+      role: claims.role || 'authenticated'
+    }
+  })
+  const clean = location.origin + location.pathname + '#/mine'
+  history.replaceState(null, '', clean)
+  return true
+}
+
+const hadAuthRedirect = consumeAuthRedirect()
+
 function makeClient(url, anonKey) {
   const base = url.replace(/\/$/, '')
   const api = {
@@ -69,6 +107,17 @@ function makeClient(url, anonKey) {
         method: 'POST',
         headers: headers(anonKey),
         body: JSON.stringify({ email, create_user: true, gotrue_meta_security: {}, options: { email_redirect_to: redirectTo } })
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error_description || data.msg || data.error || '发送失败')
+      return { data, error: null }
+    },
+    async authRecover(email, redirectTo) {
+      const path = base + '/auth/v1/recover?redirect_to=' + encodeURIComponent(redirectTo)
+      const res = await fetch(path, {
+        method: 'POST',
+        headers: headers(anonKey),
+        body: JSON.stringify({ email })
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error_description || data.msg || data.error || '发送失败')
@@ -234,6 +283,7 @@ function makeClient(url, anonKey) {
     signUp: ({ email, password }) => api.authSignUp(email, password),
     signInWithPassword: ({ email, password }) => api.authSignIn(email, password),
     signInWithOtp: ({ email, options }) => api.authOtp(email, options && options.emailRedirectTo),
+    resetPasswordForEmail: (email, options) => api.authRecover(email, options && options.redirectTo),
     signOut: () => api.authSignOut(),
     getSession: () => api.getSession()
   }
@@ -262,4 +312,4 @@ export function resetSupabaseClient() {
   clientPromise = null
 }
 
-export { isCloudConfigured }
+export { isCloudConfigured, hadAuthRedirect }
