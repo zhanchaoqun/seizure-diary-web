@@ -1,10 +1,14 @@
+import * as storage from '../storage.js'
 import * as reports from '../reports.js'
 import * as exporters from '../exporters.js'
 import { SEIZURE_TYPES, TYPE_COLORS } from '../constants.js'
-import { topbar, bindNav, escapeHtml, toast } from '../ui.js'
+import { topbar, bindNav, escapeHtml, toast, patientCardHtml } from '../ui.js'
 
-function drawDateChart(canvas, mode) {
-  const seriesData = reports.byDateSeries(mode)
+const PERIODS = [30, 90, 183]
+const PERIOD_LABEL = { 30: '近一月', 90: '近三月', 183: '近半年' }
+
+function drawDateChart(canvas, mode, days) {
+  const seriesData = reports.byDateSeries(mode, days)
   const ctx = canvas.getContext('2d')
   const dpr = window.devicePixelRatio || 1
   const W = canvas.clientWidth || 340
@@ -19,7 +23,7 @@ function drawDateChart(canvas, mode) {
   if (!dates.length) {
     ctx.fillStyle = '#8E8E93'
     ctx.font = '12px sans-serif'
-    ctx.fillText('暂无数据', W / 2 - 30, H / 2)
+    ctx.fillText('该时段无发作记录', W / 2 - 48, H / 2)
     return seriesData.markers
   }
   let maxV = 1
@@ -73,8 +77,8 @@ function drawDateChart(canvas, mode) {
   return seriesData.markers
 }
 
-function drawHourChart(canvas) {
-  const { data } = reports.byHourSeries()
+function drawHourChart(canvas, days) {
+  const { data } = reports.byHourSeries(days)
   const ctx = canvas.getContext('2d')
   const dpr = window.devicePixelRatio || 1
   const W = canvas.clientWidth || 340
@@ -114,83 +118,181 @@ function barList(arr) {
   }).join('') || '<div class="empty">暂无</div>'
 }
 
-export function renderReport() {
-  let dateMode = 'clusters'
-  const summary = reports.summary()
-  const typeSummary = SEIZURE_TYPES.map((name) => ({ name, value: summary.byType[name] || 0 }))
-  const rel = reports.relationStats()
+function progressList(arr) {
+  const max = Math.max(1, ...arr.map((x) => x.value))
+  return arr.map((x) => {
+    const pct = Math.round(x.value / max * 100)
+    return `
+      <div class="progress-row">
+        <div class="progress-head">
+          <span>${escapeHtml(x.name)}</span>
+          <span>${x.value}</span>
+        </div>
+        <div class="progress-bar">
+          <div class="progress-fill" style="width:${pct}%"></div>
+        </div>
+      </div>`
+  }).join('')
+}
+
+export function renderReport(query = {}) {
+  let days = parseInt(query.days, 10)
+  if (PERIODS.indexOf(days) < 0) days = 30
+  const mode = query.mode === 'med' ? 'med' : 'seizure'
+  let dateMode = 'counts'
+  const settings = storage.getSettings()
+  const summary = reports.summary(days)
+  const typeList = SEIZURE_TYPES.map((name, i) => ({
+    name,
+    value: summary.byType[name] || 0,
+    color: TYPE_COLORS[i % TYPE_COLORS.length]
+  })).filter((t) => t.value > 0)
+  const extraTypes = Object.keys(summary.byType).filter((k) => SEIZURE_TYPES.indexOf(k) < 0 && summary.byType[k] > 0)
+  extraTypes.forEach((name, i) => {
+    typeList.push({
+      name,
+      value: summary.byType[name],
+      color: TYPE_COLORS[(SEIZURE_TYPES.length + i) % TYPE_COLORS.length]
+    })
+  })
+  const triggers = reports.triggerStats(days)
+  const manifestations = reports.manifestationStats(days)
+  const rel = reports.relationStats(days)
+  const latest = storage.getRegimens()[0] || null
+  const currentMeds = latest ? (latest.meds || []).filter((m) => m && m.name) : []
+  const medChangeCount = reports.regimensInDays(days).length
+  const todayFlag = reports.hasSeizureToday()
 
   const html = `
     ${topbar('报告')}
     <div class="page" data-page="report">
       <div class="card">
-        <div class="stat-row">
-          <div class="stat"><div class="n">${summary.clusterCount}</div><div class="l">串次</div></div>
-          <div class="stat"><div class="n">${summary.totalSeizures}</div><div class="l">总次数</div></div>
-          <div class="stat"><div class="n">${summary.regimenCount}</div><div class="l">调药</div></div>
+        ${patientCardHtml(settings, { hasSeizureToday: todayFlag })}
+      </div>
+
+      <div class="filter-row">
+        ${PERIODS.map((d) => `
+          <button type="button" class="filter-btn ${days === d ? 'active' : ''}" data-days="${d}">${PERIOD_LABEL[d]}</button>
+        `).join('')}
+      </div>
+      <div class="toggle-row">
+        <button type="button" class="toggle-btn ${mode === 'seizure' ? 'active' : ''}" data-mode="seizure">发作统计</button>
+        <button type="button" class="toggle-btn ${mode === 'med' ? 'active' : ''}" data-mode="med">用药统计</button>
+      </div>
+
+      ${mode === 'seizure' ? `
+        <div class="card">
+          <div class="section-head">
+            <div class="card-title" style="margin-bottom:0">发作趋势（次）</div>
+            <span class="muted">共 ${summary.totalSeizures} 次</span>
+          </div>
+          <div class="tabs" id="date-mode-tabs">
+            <button type="button" data-mode="clusters">串次</button>
+            <button type="button" class="active" data-mode="counts">总次数</button>
+            <button type="button" data-mode="byType">分类型</button>
+          </div>
+          <div class="chart-wrap"><canvas id="dateChart" height="200"></canvas></div>
+          <div id="markers" class="mt-8 muted" style="font-size:12px"></div>
         </div>
-        <div class="mt-12">
-          ${typeSummary.map((t, i) => `
-            <div class="bar-row">
-              <div class="name" style="width:120px">${escapeHtml(t.name)}</div>
-              <div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, t.value)}%;background:${TYPE_COLORS[i]}"></div></div>
-              <div class="val">${t.value}</div>
+
+        ${typeList.length ? `
+        <div class="card">
+          <div class="card-title">发作类型（次）</div>
+          ${typeList.map((t) => `
+            <div class="type-list-item">
+              <span class="type-dot" style="background:${t.color}"></span>
+              <span>${escapeHtml(t.name)}</span>
+              <span class="type-count">${t.value}</span>
             </div>
           `).join('')}
+        </div>` : ''}
+
+        ${triggers.length ? `
+        <div class="card">
+          <div class="card-title">发作诱因（次）</div>
+          ${progressList(triggers)}
+        </div>` : ''}
+
+        ${manifestations.length ? `
+        <div class="card">
+          <div class="card-title">发作表现（次）</div>
+          <div class="chip-row">
+            ${manifestations.map((m) => `<span class="chip static">${escapeHtml(m.name)} ${m.value}</span>`).join('')}
+          </div>
+        </div>` : ''}
+
+        <div class="card">
+          <div class="card-title">按一天中的时刻</div>
+          <div class="chart-wrap"><canvas id="hourChart" height="170"></canvas></div>
         </div>
-      </div>
 
-      <div class="card">
-        <div class="card-title">按日期</div>
-        <div class="tabs" id="date-mode-tabs">
-          <button type="button" class="active" data-mode="clusters">串次</button>
-          <button type="button" data-mode="counts">总次数</button>
-          <button type="button" data-mode="byType">分类型</button>
+        <div class="card">
+          <div class="card-title">关联：睡醒</div>
+          ${barList(rel.wake)}
         </div>
-        <div class="chart-wrap"><canvas id="dateChart" height="200"></canvas></div>
-        <div id="markers" class="mt-8 muted" style="font-size:12px"></div>
-      </div>
+        <div class="card">
+          <div class="card-title">关联：吃饭</div>
+          ${barList(rel.meal)}
+        </div>
+        <div class="card">
+          <div class="card-title">关联：运动</div>
+          ${barList(rel.exercise)}
+        </div>
+      ` : `
+        <div class="card">
+          <div class="card-title">当前用药方案</div>
+          ${currentMeds.length ? currentMeds.map((m) => `
+            <div class="med-line">
+              <span>${escapeHtml(m.name)}</span>
+              <span class="muted">${escapeHtml(reports.formatMedDose(m))}</span>
+            </div>
+          `).join('') : '<div class="muted">暂无，请在调药记录中添加</div>'}
+        </div>
+        <div class="card">
+          <div class="card-title">调药记录数</div>
+          <div class="stat-box-num" style="text-align:center;padding:16px">${medChangeCount}</div>
+        </div>
+      `}
 
+      <p class="muted" style="text-align:center;padding:8px">注意：该报告包含所选时间段的记录</p>
       <div class="card">
-        <div class="card-title">按一天中的时刻</div>
-        <div class="chart-wrap"><canvas id="hourChart" height="170"></canvas></div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">关联：睡醒</div>
-        ${barList(rel.wake)}
-      </div>
-      <div class="card">
-        <div class="card-title">关联：吃饭</div>
-        ${barList(rel.meal)}
-      </div>
-      <div class="card">
-        <div class="card-title">关联：运动</div>
-        ${barList(rel.exercise)}
-      </div>
-
-      <div class="btn-row">
-        <button type="button" class="btn secondary" id="exp-json">导出 JSON</button>
-        <button type="button" class="btn secondary" id="exp-csv">导出 CSV</button>
+        <div class="card-title">导出数据（JSON / CSV）</div>
+        <div class="btn-row">
+          <button type="button" class="btn secondary" id="exp-json">导出 JSON</button>
+          <button type="button" class="btn secondary" id="exp-csv">导出 CSV</button>
+        </div>
       </div>
     </div>`
 
   queueMicrotask(() => {
     const root = document.getElementById('app')
     bindNav(root)
+    function setQuery(next) {
+      const q = []
+      q.push('days=' + (next.days != null ? next.days : days))
+      q.push('mode=' + (next.mode || mode))
+      location.hash = '#/report?' + q.join('&')
+    }
+    root.querySelectorAll('[data-days]').forEach((btn) => {
+      btn.addEventListener('click', () => setQuery({ days: btn.dataset.days }))
+    })
+    root.querySelectorAll('.toggle-btn[data-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => setQuery({ mode: btn.dataset.mode }))
+    })
     const dateCanvas = root.querySelector('#dateChart')
     const hourCanvas = root.querySelector('#hourChart')
     const markersEl = root.querySelector('#markers')
-
     function refreshCharts() {
-      const markers = drawDateChart(dateCanvas, dateMode)
-      drawHourChart(hourCanvas)
-      markersEl.innerHTML = markers.length
-        ? '调药标记：' + markers.map((m) => `${escapeHtml(m.date)} ${escapeHtml(m.label)}`).join('；')
-        : ''
+      if (!dateCanvas) return
+      const markers = drawDateChart(dateCanvas, dateMode, days)
+      if (hourCanvas) drawHourChart(hourCanvas, days)
+      if (markersEl) {
+        markersEl.innerHTML = markers.length
+          ? '调药标记：' + markers.map((m) => `${escapeHtml(m.date)} ${escapeHtml(m.label)}`).join('；')
+          : ''
+      }
     }
-    refreshCharts()
-
+    if (mode === 'seizure') refreshCharts()
     root.querySelectorAll('#date-mode-tabs [data-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         dateMode = btn.dataset.mode

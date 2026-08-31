@@ -100,18 +100,18 @@ function extractSleepMinutes(text) {
 
 function extractScene(text) {
   if (/洗澡/.test(text)) return '洗澡'
-  if (/遊樂|游乐|操場|操场|攀岩|户外/.test(text)) return '户外/游乐场'
+  if (/遊樂|游乐|操場|操场|攀岩|户外/.test(text)) return '户外'
   if (/抱/.test(text)) return '被抱着'
-  if (/站立|走路|走了/.test(text)) return '站立/走路'
-  if (/坐/.test(text)) return '坐着'
-  if (/玩|玩耍/.test(text)) return '家中玩耍'
-  if (/吃饭|吃飯|餐/.test(text)) return '坐着'
+  if (/站立|走路|走了/.test(text)) return '户外'
+  if (/坐/.test(text)) return ''
+  if (/玩|玩耍/.test(text)) return '玩耍'
+  if (/吃饭|吃飯|餐/.test(text)) return ''
   return ''
 }
 
 function extractMeal(text) {
   if (/吃饭|吃飯|餐中|吃饭时|吃飯時/.test(text)) return '餐中'
-  if (/吃完|餐后|餐後/.test(text)) return '餐后1小时'
+  if (/吃完|餐后|餐後/.test(text)) return '刚吃完(<30m)'
   return ''
 }
 

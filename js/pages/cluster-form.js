@@ -3,6 +3,7 @@ import * as dateUtil from '../date.js'
 import * as videoUtil from '../video.js'
 import * as C from '../constants.js'
 import { topbar, bindNav, escapeHtml, toast, confirmDialog, chipHtml } from '../ui.js'
+import * as cloud from '../cloud-sync.js'
 
 function emptySeizure() {
   return {
@@ -423,6 +424,7 @@ export function renderClusterForm(query = {}) {
           updatedAt: new Date().toISOString()
         }
         storage.upsertCluster(cluster)
+        try { cloud.schedulePush() } catch (e) { /* ignore */ }
         toast('已保存')
         setTimeout(() => { location.hash = '#/record' }, 350)
       })

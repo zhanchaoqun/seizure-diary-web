@@ -1,0 +1,4 @@
+js/config.local.js
+docs/js/config.local.js
+*.tar.gz
+.DS_Store

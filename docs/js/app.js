@@ -1,5 +1,6 @@
 import { ensureInit } from './storage.js'
 import { setActiveTab } from './ui.js'
+import './cloud-sync.js'
 import { renderHome } from './pages/home.js'
 import { renderRecord } from './pages/record.js'
 import { renderReport } from './pages/report.js'
@@ -38,7 +39,7 @@ async function route() {
     } else if (path === '/record') {
       tab = 'record'; html = renderRecord(query)
     } else if (path === '/report') {
-      tab = 'report'; html = renderReport()
+      tab = 'report'; html = renderReport(query)
     } else if (path === '/mine') {
       tab = 'mine'; html = renderMine()
     } else if (path === '/cluster-form') {

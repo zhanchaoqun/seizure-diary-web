@@ -1,6 +1,7 @@
 import * as storage from '../storage.js'
 import * as dateUtil from '../date.js'
 import { topbar, bindNav, escapeHtml, toast } from '../ui.js'
+import * as cloud from '../cloud-sync.js'
 
 function emptyMed() {
   return { name: '', unit: 'ml', morning: '', noon: '', evening: '' }
@@ -101,6 +102,7 @@ export function renderRegimenForm(query = {}) {
         const meds = state.meds.filter((m) => (m.name || '').trim())
         if (!meds.length) { toast('请填写药品'); return }
         const effectiveAt = dateUtil.combineDateTime(state.date, state.time)
+        const existing = state.id ? storage.getRegimens().find((x) => x.id === state.id) : null
         const regimen = {
           id: state.id || storage.uid('rg'),
           effectiveAt,
@@ -113,9 +115,11 @@ export function renderRegimenForm(query = {}) {
             scheduleHint: [m.morning, m.noon, m.evening].map((x) => (x === '' || x == null ? '0' : x)).join('-')
           })),
           note: state.note || '',
-          createdAt: new Date().toISOString()
+          createdAt: existing?.createdAt || new Date().toISOString(),
+          updatedAt: new Date().toISOString()
         }
         storage.upsertRegimen(regimen)
+        try { cloud.schedulePush() } catch (e) { /* ignore */ }
         toast('已保存')
         setTimeout(() => { location.hash = '#/record?sub=regimens' }, 350)
       })

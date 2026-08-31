@@ -2,6 +2,7 @@ import * as storage from '../storage.js'
 import * as dateUtil from '../date.js'
 import { PERIODS } from '../constants.js'
 import { topbar, bindNav, escapeHtml, toast } from '../ui.js'
+import * as cloud from '../cloud-sync.js'
 
 function buildItemsFromRegimen(regimen) {
   const items = []
@@ -134,6 +135,7 @@ export function renderMedsDaily(query = {}) {
           items,
           updatedAt: new Date().toISOString()
         })
+        try { cloud.schedulePush() } catch (e) { /* ignore */ }
         toast('已保存')
       })
     }

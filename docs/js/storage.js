@@ -12,7 +12,10 @@ const KEYS = {
 const DEFAULT_SETTINGS = {
   patientName: '芽宝',
   demoSeedOnLaunch: false,
-  yearHint: 2025
+  yearHint: 2025,
+  gender: '女',
+  ageText: '',
+  diagnosedAt: ''
 }
 
 function lsGet(key, fallback) {
@@ -121,12 +124,20 @@ export function upsertCluster(cluster) {
 export function deleteCluster(id) {
   const list = (lsGet(KEYS.clusters, []) || []).filter(c => c.id !== id)
   lsSet(KEYS.clusters, list)
+  // Hard-delete cloud row so pull merge cannot resurrect it
+  import('./cloud-sync.js')
+    .then((cloud) => cloud.deleteCloudCluster(id))
+    .catch((e) => console.warn('[deleteCloudCluster]', e))
 }
 
 export function getRegimens() {
   return (lsGet(KEYS.regimens, []) || []).slice().sort((a, b) => {
     return (b.effectiveAt || '').localeCompare(a.effectiveAt || '')
   })
+}
+
+export function saveRegimens(list) {
+  lsSet(KEYS.regimens, list || [])
 }
 
 export function upsertRegimen(regimen) {
@@ -141,6 +152,10 @@ export function upsertRegimen(regimen) {
 export function deleteRegimen(id) {
   const list = (lsGet(KEYS.regimens, []) || []).filter(r => r.id !== id)
   lsSet(KEYS.regimens, list)
+  // Hard-delete cloud row so pull merge cannot resurrect it
+  import('./cloud-sync.js')
+    .then((cloud) => cloud.deleteCloudRegimen(id))
+    .catch((e) => console.warn('[deleteCloudRegimen]', e))
 }
 
 export function formatToday() {
@@ -159,6 +174,10 @@ export function getCurrentRegimen(dateStr) {
 
 export function getDailyDosesMap() {
   return lsGet(KEYS.dailyDoses, {}) || {}
+}
+
+export function saveDailyDosesMap(map) {
+  lsSet(KEYS.dailyDoses, map || {})
 }
 
 export function getDailyDoses(dateStr) {

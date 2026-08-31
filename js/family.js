@@ -15,7 +15,7 @@ function getDisplayName() {
   return storage.getDisplayName()
 }
 
-function createFamily({ name, joinPassword, adminName }) {
+async function createFamily({ name, joinPassword, adminName }) {
   const memberId = storage.uid('mem')
   const family = {
     id: storage.uid('fam'),
@@ -36,7 +36,7 @@ function createFamily({ name, joinPassword, adminName }) {
   return family
 }
 
-function resetJoinPassword(newPassword) {
+async function resetJoinPassword(newPassword) {
   const family = getFamily()
   if (!family) throw new Error('尚未创建家庭')
   const me = family.members.find(m => m.id === getCurrentMemberId())
@@ -108,9 +108,9 @@ function buildInviteText() {
     `【发作日记 · 家庭邀请】`,
     `家庭名称：${family.name}`,
     `患者：${patient}`,
-    `加入密码：${family.joinPassword || '（未设置）'}`,
+    `邀请码：${family.joinPassword || '（未设置）'}`,
     ``,
-    `说明：目前数据在本机浏览器；多人真机同步需后续后端。请在本应用「我的 → 家庭成员」输入密码加入。`
+    `说明：打开网址 → 我的 → 填邮箱密码，第一个人点注册；家人填邀请码后点「加入家庭」`
   ].join('\n')
 }
 

@@ -9,7 +9,7 @@
 - 串次表单：开始/结束时间、三类发作（强直/肌阵挛/其他）、情境多选芯片、视频本地保存、备注
 - 每日用药：按当前调药方案早/中/晚打卡，仅记录服用时间
 - 报告：按日（串次/总次数/分类型 + 调药竖线标记）、按时刻、关联统计；导出 JSON/CSV
-- 我的：患者名、年份提示、演示数据、样例 Markdown 导入、导入导出、家庭成员（本机密码）
+- 我的：患者名、家人同步、演示数据、样例 Markdown 导入、导入导出、家庭成员
 
 ## 本地运行
 
@@ -47,11 +47,38 @@ rsync -a --delete --exclude docs --exclude '*.tar.gz' ./ docs/
 
 Pages 选择 **main /docs** 即可。
 
+
+## 云同步（Supabase · 可选）
+
+未配置时应用**完全离线本地**可用（现有行为），「我的」页显示横幅「未配置云同步」。
+
+### 一次性配置
+
+1. 在 [supabase.com](https://supabase.com) 创建免费项目  
+2. SQL Editor 中执行仓库内 `supabase/schema.sql`  
+3. Authentication → Providers：开启 Email（密码与/或 Magic Link）  
+4. Project Settings → API：复制 **Project URL** 与 **anon public** key  
+5. 任选其一写入配置（**不要提交真实 key**）：
+   - 复制 `js/config.local.js.example` → `js/config.local.js` 填入（已 gitignore）
+   - 或在应用「我的 → 云同步」临时保存到本机 localStorage  
+
+### 使用流程
+
+1. 「我的」填邮箱密码：第一个人点「注册」自动建家庭；家人填邀请码后点「加入家庭」  
+2. 同步后邀请码显示在「我的 → 家人同步」，可复制给家人  
+3. 推送本机串次 → 其他设备拉取；可开启「串次实时同步」（轮询约 8 秒）  
+4. 增量范围：客户端已同步 **auth + 家庭 + clusters + regimens + daily_doses**（LWW + 轮询）；RLS 策略仍需按家庭成员收紧  
+
+### 家人如何同步
+
+- 各自打开网址 →「我的」填邮箱密码和邀请码，点「加入家庭」  
+
 ## 隐私说明
 
 - **不要**把真实患者 JSON、CSV、视频或含 PHI 的导出文件提交到 Git 仓库。
 - 演示数据与 `sample/diary-sample.js` 仅为样例。
-- 所有业务数据默认只在用户设备本地；家庭「加入密码」也存在 localStorage，非正式账号体系。
+- 所有业务数据默认只在用户设备本地；可选 Supabase 同步。家庭邀请码在 localStorage / 云端，非正式高权限体系。
+- `js/config.local.js` 已 gitignore，勿提交 anon key。
 - 清空站点数据：浏览器设置中清除该站点的本地存储 / IndexedDB，或在「我的」里点清空。
 
 ## 目录结构
