@@ -2,7 +2,7 @@ import * as storage from '../storage.js'
 import * as reports from '../reports.js'
 import * as dateUtil from '../date.js'
 import { PERIODS } from '../constants.js'
-import { topbar, bindNav, escapeHtml, toast } from '../ui.js'
+import { bindNav, escapeHtml, toast } from '../ui.js'
 import * as cloud from '../cloud-sync.js'
 
 function clusterTags(c) {
@@ -123,19 +123,11 @@ export function renderHome() {
   const gender = (settings.gender || '').trim()
   const ageText = (settings.ageText || '').trim()
   const diagnosedAt = (settings.diagnosedAt || '').slice(0, 10)
-  const summary = reports.summary()
   const all = storage.getClusters()
   const today = storage.formatToday()
   const todayList = all.filter((c) => (c.startTime || '').slice(0, 10) === today)
   const todayClusterCount = todayList.length
   const todaySeizureCount = todayList.reduce((s, c) => s + reports.clusterTotalCount(c), 0)
-  const recent = all.slice(0, 5).map((c) => ({
-    id: c.id,
-    startTime: c.startTime,
-    total: reports.clusterTotalCount(c),
-    typeTags: clusterTags(c),
-    sceneText: (c.context && (c.context.sceneOther || c.context.scene)) || '—'
-  }))
   const meds = todayMedsState()
   const sleep = storage.getDailySleep(today) || emptySleep(today)
 
@@ -148,33 +140,21 @@ export function renderHome() {
   } else {
     heroTags.push(`<span class="hero-tag">已确诊 ${days} 天</span>`)
   }
-  if (todayClusterCount > 0) {
-    heroTags.push('<span class="hero-tag warn">今日有发作</span>')
-  } else {
-    heroTags.push('<span class="hero-tag ok">今日无发作</span>')
-  }
+
+  const seizureLine = todayClusterCount === 0
+    ? '今日无发作'
+    : `今日 ${todayClusterCount} 串 · ${todaySeizureCount} 次`
+  const medsLine = meds.hasRegimen
+    ? `用药 ${meds.medsTaken}/${meds.medsTotal}`
+    : '暂无用药方案'
+  const todaySummary = `${seizureLine} · ${medsLine}`
 
   const html = `
-    ${topbar('芽宝恢复日记')}
     <div class="page" data-page="home">
       <div class="card home-hero">
         <div class="hero-title">芽宝恢复日记</div>
-        <div class="hero-sub muted">家庭招呼记录</div>
+        <div class="hero-today${todayClusterCount > 0 ? ' warn' : ''}">${escapeHtml(todaySummary)}</div>
         <div class="hero-tags">${heroTags.join('')}</div>
-        <div class="stat-row mt-12">
-          <div class="stat-box">
-            <div class="stat-box-num">${summary.clusterCount}</div>
-            <div class="stat-box-label">串次</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-box-num">${summary.totalSeizures}</div>
-            <div class="stat-box-label">总次数</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-box-num">${summary.regimenCount}</div>
-            <div class="stat-box-label">调药</div>
-          </div>
-        </div>
       </div>
 
       <div class="card">
@@ -223,26 +203,29 @@ export function renderHome() {
             <input type="time" id="sleep-wake" value="${escapeHtml(sleep.wake || '')}" />
           </div>
         </div>
-        <div class="section-label">白天小睡</div>
+        <div class="sleep-pair nap-pair">
+          <div class="sleep-cell">
+            <label for="nap-start">白天小睡</label>
+            <input type="time" id="nap-start" />
+          </div>
+          <div class="sleep-cell">
+            <label for="nap-end">结束</label>
+            <div class="nap-end-wrap">
+              <input type="time" id="nap-end" />
+              <button type="button" class="btn sm" id="add-nap">+</button>
+            </div>
+          </div>
+        </div>
         ${(sleep.naps || []).map((n, i) => `
           <div class="nap-row">
             <span class="muted">${escapeHtml(n.start || '')} 至 ${escapeHtml(n.end || '')}</span>
             <button type="button" class="btn sm ghost" data-del-nap="${i}">删</button>
           </div>
         `).join('')}
-        <div class="nap-add">
-          <input type="time" id="nap-start" aria-label="开始" />
-          <span class="muted">至</span>
-          <input type="time" id="nap-end" aria-label="结束" />
-          <button type="button" class="btn sm" id="add-nap">+</button>
-        </div>
       </div>
 
       <div class="card">
-        <div class="section-head">
-          <div class="card-title" style="margin-bottom:0">今日</div>
-          <span class="muted">发作 ${todayClusterCount} 串 · ${todaySeizureCount} 次</span>
-        </div>
+        <div class="card-title">今日</div>
         ${todayList.length ? todayList.map((c) => `
           <div class="list-row" data-nav="#/cluster-form?id=${encodeURIComponent(c.id)}">
             <div>
@@ -254,20 +237,6 @@ export function renderHome() {
         `).join('') : '<div class="muted">今日暂无发作</div>'}
       </div>
 
-      <div class="card">
-        <div class="section-head">
-          <div class="card-title" style="margin-bottom:0">最近串次</div>
-          <button type="button" class="section-link" data-nav="#/record">全部</button>
-        </div>
-        ${recent.length ? recent.map((r) => `
-          <div class="list-row" data-nav="#/cluster-form?id=${encodeURIComponent(r.id)}">
-            <div>
-              <div class="list-title">${escapeHtml(r.startTime)}</div>
-              <div class="list-sub">${r.typeTags.map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join('')} 共${r.total}次 · ${escapeHtml(r.sceneText)}</div>
-            </div>
-          </div>
-        `).join('') : '<div class="muted">暂无记录，点击上方「发作串次」添加</div>'}
-      </div>
     </div>`
 
   queueMicrotask(() => {

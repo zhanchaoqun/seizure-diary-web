@@ -602,13 +602,21 @@ button.menu-item, .menu-item {
 
 .req { color: var(--danger); }
 
-.home-hero .hero-title { font-size: 22px; font-weight: 700; }
+.home-hero .hero-title { font-size: 20px; font-weight: 700; }
 .home-hero .hero-sub { margin-top: 4px; }
+.home-hero .hero-today {
+  font-size: 14px;
+  line-height: 1.45;
+  font-weight: 500;
+  margin-top: 6px;
+  color: var(--text);
+}
+.home-hero .hero-today.warn { color: #C0392B; }
 .hero-tags {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 10px;
+  margin-top: 8px;
   max-width: 100%;
 }
 .hero-tag {
@@ -697,6 +705,7 @@ button.quick-tile {
   grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
+.nap-pair { margin-top: 10px; }
 .sleep-cell { min-width: 0; }
 .sleep-cell label {
   display: block;
@@ -714,6 +723,22 @@ button.quick-tile {
   padding: 8px 10px;
   background: #F2F2F7;
 }
+.nap-end-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.nap-end-wrap input[type="time"] {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+.nap-end-wrap .btn.sm {
+  width: 40px;
+  flex-shrink: 0;
+  padding: 8px 0;
+}
 .nap-add {
   display: flex;
   align-items: center;
@@ -728,7 +753,7 @@ button.quick-tile {
   border-radius: 10px;
   padding: 8px 10px;
   min-height: var(--tap);
-  background: #fff;
+  background: #F2F2F7;
   font-size: 16px;
 }
 .nap-add .btn.sm { width: 40px; padding: 8px 0; flex-shrink: 0; }
